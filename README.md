@@ -1,0 +1,63 @@
+# cmos-studio
+
+CMOS 电路智能设计与调参工具流（ZCode 插件）。在聊天里用自然语言说需求，助手调用本插件的 MCP 工具完成：
+**读网表 → 直流 / 小信号 / 交流 / 零极点 / 环路 / 噪声 / 阶跃分析 → 扫描与灵敏度 → 粗扫描 + 迭代调参 → Cadence Spectre 复核 → 可视化面板**。
+所有数字来自引擎求解器（牛顿法 + MNA），不由模型编造。
+
+## 安装（手动，一次性）
+
+1. 打开 **插件市场 / Plugin Marketplace → 添加 / Add → 添加插件市场 / Add Plugin Marketplace**，粘贴本地目录：
+   `C:\Users\ljw20\.zcode\workspace\f86a4230-de21-4f37-8efb-fa2fc7fd12eb\plugins`（里面是 `marketplace.json`）。
+2. 在 **个人 / Personal → dev-cmoslab → CMOS Studio** 点 **安装 / Install**。
+3. 新建任务试用（MCP 工具在新任务里出现）。
+
+源码更新后：市场页齿轮 → 市场源 → 刷新该市场 → 个人 → 插件详情 → 更新。安装的是源码的拷贝，改源码不会自动生效。
+
+## 试用提示
+
+> 用 cmos-studio 分析 examples/two_stage_miller.sp，把相位裕度调到 65° 以上、增益不低于 60 dB，尾电流固定 100 µA，最后用 Spectre 复核并生成面板。
+
+预期：助手依次调用 `cmos_status`、`cmos_describe`、`cmos_analyze`、`cmos_sensitivity`、`cmos_optimize`（后台）、`cmos_job`、`cmos_spectre`、`cmos_panel`，并给出调参前后的指标、器件工作点、Spectre 对照表与面板文件。
+
+## 工具
+
+`cmos_status` `cmos_help` `cmos_describe` `cmos_analyze` `cmos_sweep` `cmos_sweep2` `cmos_sensitivity` `cmos_optimize` `cmos_loop_reset` `cmos_iterate` `cmos_loop_server` `cmos_spectre` `cmos_calibrate` `cmos_job` `cmos_jobs` `cmos_vm` `cmos_panel`
+说明见 `skills/cmos-studio/references/workflow.md`（运行时 `cmos_help(topic)` 返回同一份文件）。亮点：
+
+- **步进设计循环**：`cmos_loop_reset` + 反复 `cmos_iterate`——助手逐步“设数值 → 测试 → 看指标 → 改数值”，每步给出建议与理由，采纳/否决由助手（或用户）决定；
+- **迭代浮窗**：`cmos_loop_server` 起 localhost 服务，浏览器打开 loop.html 实时显示目标轨迹、当前数值与每步建议；
+- **虚拟机画面**：`cmos_vm(action="screenshot")` 把 VM 桌面截屏拉回本地供助手查看，`exec` / `ocean` 命令级操作 Cadence，`view` 生成自动刷新的 vmview.html。
+
+## 目录
+
+```
+.zcode-plugin/plugin.json   插件清单
+.mcp.json                   MCP 服务器配置（Python 解释器用绝对路径）
+server/serve_mcp.py         MCP 服务器（stdio）
+cmoslab/                    引擎：netlist mosfet dc mna ac metrics bias topology sweep optimize spectre compare calibrate vmware api panel
+process/                    工艺卡（textbook18、textbook05、smic018_typ 内置；smic018_tt.json 由 PDK 校准）
+examples/                   示例网表
+skills/cmos-studio/         技能卡 + references（工作流、网表语法、指标、目标、Spectre、分析方法、公式、器件、结构）
+docs/                       交付文档
+tests/                      测试
+```
+
+## 配置
+
+- **虚拟机 / Cadence**：`<工作区>/config/cadence.local.json`（已被 .gitignore 忽略），字段：`vmrun`、`vmx`、`user`、`password`、`guest_dir`、`model_lib` 等；查找顺序：环境变量 `CMOSLAB_CONFIG` → `ZCODE_PLUGIN_DATA` → `<工作区>/config/` → 插件目录 `config/`。只用普通账号，只在 `guest_dir` 下读写，不自动关机。
+- **Python**：`.mcp.json` 里写的是 `C:\Users\ljw20\anaconda3\python.exe`（需要 numpy、scipy、mcp）。换机器时改这一行。
+- **结果目录**：`<工作区>/out/cmoslab/`（可用环境变量 `CMOSLAB_OUT` 改）。
+
+## 命令行（不走聊天时）
+
+```
+C:\Users\ljw20\anaconda3\python.exe -m cmoslab.api status
+C:\Users\ljw20\anaconda3\python.exe -m cmoslab.api analyze examples\two_stage_miller.sp
+C:\Users\ljw20\anaconda3\python.exe -m cmoslab.api optimize examples\two_stage_miller.sp --lock iss --budget 60
+```
+（在本目录下运行。）
+
+## 已验证 / 未验证
+
+- 已验证：直流 / 小信号 / 交流 / 环路 / 噪声 / 阶跃与 Spectre（引擎一级模型导出）逐项对照 ≤ 1%；SMIC 真实器件（BSIM4）电路级对照见 `references/spectre.md`；回归测试 11 项通过；MCP 握手与全部工具。
+- 未验证：在 ZCode 界面里安装后的实际调用（需要用户手动安装后试）；面板（开发中）；回写 Virtuoso（开发中）。

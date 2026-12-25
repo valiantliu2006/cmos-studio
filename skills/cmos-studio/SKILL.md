@@ -1,0 +1,37 @@
+---
+name: cmos-studio
+description: >-
+  用 CMOS Studio 工具流分析、扫描、调参与复核 CMOS 模拟电路（运放、差分对、共源/共栅/折叠共源共栅、电流镜、缓冲器、基准等）。当用户描述一个电路或给出网表，要求看参数（W/L、gm、ro、增益、极点、相位裕度、噪声、摆幅、功耗……）、解释大信号偏置与小信号如何互相影响、扫描某个变量、按指标迭代调参、用 Cadence Spectre 复核、或生成电路与曲线面板时使用。触发词：CMOS、运放、差分对、调参、相位裕度、增益、GBW、噪声、摆幅、Spectre、Cadence、网表。所有数值来自 cmos_* 工具，不由模型估算。
+---
+
+# CMOS Studio：聊天入口的 CMOS 设计与调参
+
+用户不用面板：用一句话说需求，你调用 `cmos_*` 工具完成读网表 → 分析 → 扫描/灵敏度 → 迭代调参 → Spectre 复核 → 面板展示。
+**所有物理数字必须来自工具返回**；公式只用来解释趋势、和工具结果互相印证。
+
+## 开工前
+
+1. 先调 `cmos_status` 确认环境（工艺卡、示例、虚拟机通道是否可用）。
+2. 需要查网表语法、指标名、公式时调 `cmos_help(topic)`：`workflow` `netlist` `metrics` `goals` `spectre` `analysis` `formulas` `devices` `stages`。
+   这些文件就在本技能的 `references/` 目录，也可以直接读。
+
+## 标准流程
+
+| 步骤 | 工具 | 要点 |
+|---|---|---|
+| 读懂电路 | `cmos_describe` | 用户给文件 → `path`；口头描述 → 先按 `references/netlist.md` 写网表再传 `text` |
+| 基线 | `cmos_analyze` | 用户指定的数值放进 `values`；`bias_windows=true` 时附带各偏置电压的可调窗口 |
+| 诊断 | `cmos_sensitivity` / `cmos_sweep` / `cmos_sweep2` | 回答“为什么不够”“对谁最敏感”“哪个区域有解” |
+| 调参 | `cmos_optimize` → `cmos_job` | 粗扫描（拉丁超立方）→ 偏置自愈 → LM 迭代；用户固定的量放 `locked` |
+| 复核 | `cmos_spectre` | 本机 VMware 里的 Cadence Spectre；`models="smic"` 用 PDK 真实器件 |
+| 展示 | `cmos_panel` | 自包含 HTML：电路图、器件表、波特图、零极点、阶跃、噪声、扫描、迭代轨迹 |
+
+细则、参数说明、报告模板见 `references/workflow.md`。
+
+## 必须遵守
+
+- **用户设定的值是硬约束**：“W6 固定 200 µm”“CC 不动”→ `values` + `locked`；报告里写明哪些量被固定。
+- **大信号与小信号一起看**：每个小信号量都以当前（闭环）工作点为前提；尺寸、电流一改，偏置就变，要重新分析，不能按比例外推（`references/analysis.md`）。
+- **先粗后细**：高维多变量先用 `cmos_optimize` 的粗扫描找合理区域/起点，再做迭代细化；范围不清时先 `cmos_sweep2`。
+- **调完复核**：关键设计跑 `cmos_spectre`；差异大先分清是模型误差（一级模型 vs PDK）还是设计问题。
+- **阻塞就报告**：直流不收敛、虚拟机连不上 → 把报错原文和已有结果给用户并给出下一步，不反复重试、不猜着改。

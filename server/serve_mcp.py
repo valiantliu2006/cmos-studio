@@ -1,0 +1,273 @@
+"""cmos-studio 的 MCP 服务器（stdio）。
+
+把 cmoslab.api 里的函数暴露成工具，让人工智能助手在聊天里直接调用：
+    cmos_status / cmos_help / cmos_describe / cmos_analyze / cmos_sweep / cmos_sweep2 / cmos_sensitivity /
+    cmos_optimize / cmos_spectre / cmos_calibrate / cmos_job / cmos_jobs / cmos_panel
+
+所有工具返回 markdown 文本。耗时长的（优化、Spectre、PDK 提取）可以放后台（wait=False），再用 cmos_job 取结果。
+工作目录是 ZCode 的工作区（ZCODE_PROJECT_DIR），结果落在 <工作区>/out/cmoslab/。
+只用 Python 标准库 + numpy（scipy 可选）；需要虚拟机时才用到 VMware 通道。
+"""
+from __future__ import annotations
+
+import os
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+os.environ.setdefault("CMOSLAB_OUT", os.path.join(os.environ.get("ZCODE_PROJECT_DIR") or os.getcwd(), "out", "cmoslab"))
+
+try:
+    from mcp.server.fastmcp import FastMCP  # noqa: E402
+except ImportError as _ex:                                        # 缺依赖时把话说明白，别让宿主只看到“连接已关闭”
+    sys.stderr.write(f"cmos-studio 启动失败：这个 Python 里没有 MCP SDK（{_ex}）。在这个解释器里执行：\n"
+                     f"  \"{sys.executable}\" -m pip install \"mcp>=1.2\"\n")
+    sys.exit(1)
+
+from cmoslab import api  # noqa: E402
+
+mcp = FastMCP(
+    "cmos-studio",
+    instructions=(
+        "CMOS 电路设计与调参工具流：读网表、分析（直流→小信号→交流/零极点/环路/噪声/阶跃/摆幅）、扫描、灵敏度、"
+        "迭代调参，并可导出到虚拟机里的 Cadence Spectre 复核。先调用 cmos_help(topic='workflow') 看用法。"
+    ),
+)
+
+
+def _num(x):
+    """数字可以带 SPICE 单位后缀（"10u"、"1meg"）。"""
+    if isinstance(x, str):
+        from cmoslab.units import parse_value
+        return parse_value(x)
+    return x
+
+
+def _bounds(b):
+    if not b:
+        return None
+    return {k: [_num(v[0]), _num(v[1])] for k, v in b.items()}
+
+
+# ---------------------------------------------------------------- 帮助
+@mcp.tool()
+def cmos_help(topic: str = "workflow") -> str:
+    """使用说明与公式速查。topic：workflow（工作流与各工具用法）/ netlist（网表语法）/ metrics（指标名与单位）/
+    goals（目标与约束）/ spectre（Spectre 复核）/ analysis（电路分析方法）/ formulas（CMOS 参数与公式总结）/
+    devices（MOS 参数：W/L、Cox、Cgd、gm、gmb、ro …）/ stages（各类电路连接方式：五种管子角色、级联结构）。"""
+    base = ROOT / "skills" / "cmos-studio" / "references"
+    topic = (topic or "workflow").strip().lower()
+    alias = {"流程": "workflow", "网表": "netlist", "指标": "metrics", "目标": "goals", "公式": "formulas", "参数": "devices",
+             "电路": "stages", "方法": "analysis"}
+    topic = alias.get(topic, topic)
+    cand = {"workflow": ["workflow.md"], "netlist": ["netlist.md"], "metrics": ["metrics.md"], "goals": ["goals.md"],
+            "spectre": ["spectre.md"], "analysis": ["analysis.md"], "formulas": ["formulas.md"], "devices": ["devices.md"],
+            "stages": ["stages.md"]}.get(topic)
+    if not cand:
+        return (f"没有 topic={topic!r}。可选：workflow、netlist、metrics、goals、spectre、analysis、formulas、devices、stages。")
+    for fn in cand:
+        p = base / fn
+        if p.is_file():
+            return p.read_text(encoding="utf-8")
+    return f"参考文档 {cand[0]} 还没写；先用 cmos_status 看环境，再按 workflow 的顺序调用。"
+
+
+@mcp.tool()
+def cmos_status() -> str:
+    """环境自检：插件位置、工作区、可用工艺卡、示例网表、虚拟机通道（不显示密码）。任何任务开始前先调用一次。"""
+    return api.status()["text"]
+
+
+# ---------------------------------------------------------------- 网表与分析
+@mcp.tool()
+def cmos_describe(path: str | None = None, text: str | None = None, process: str | None = None) -> str:
+    """读懂网表：工艺、可调变量（范围、对数/线性、是否锁定）、输入输出、目标、元件列表。
+    path 相对工作区（插件的 examples/ 里的名字也行）；或直接给网表正文 text。process 覆盖网表里的 .process。"""
+    return api.describe(path, text, process)["text"]
+
+
+@mcp.tool()
+def cmos_analyze(path: str | None = None, text: str | None = None, values: dict | None = None, process: str | None = None,
+                 bias_windows: bool = False) -> str:
+    """完整分析一组参数：直流工作点、器件小信号参数（gm/gds/gmb/电容）、开环增益/GBW/极点/零点、环路 PM/GM、
+    闭环带宽/ζ/阶跃、噪声、输出摆幅、输入共模范围、拓扑识别 + 手算公式。values 里给的参数覆盖网表默认值
+    （例如 {"cc": "2p", "rz": "1k"}，值可以带单位）。bias_windows=True 时附带每个偏置电压的可调窗口。"""
+    return api.analyze(path, text, values, process, bias_windows=bias_windows)["text"]
+
+
+@mcp.tool()
+def cmos_sweep(path: str | None = None, text: str | None = None, variable: str = "", lo: str | float = 0, hi: str | float = 0,
+               n: int = 21, log: bool | None = None, values: dict | None = None, process: str | None = None, full: bool = False,
+               metrics: list[str] | None = None) -> str:
+    """扫一个变量（其余固定），看指标怎么变，并给出每个指标的最优点。lo/hi 可以带单位（"0.3p"）。
+    metrics 默认 gain_db、gbw_hz、pm_deg、power_uw、margin_min_mv；full=True 每点做完整分析（含噪声、阶跃）。"""
+    if not variable:
+        return "出错：要指定扫哪个变量（variable）。可选的变量见 cmos_describe。"
+    return api.sweep(path, text, variable=variable, lo=_num(lo), hi=_num(hi), n=n, log=log, values=values, process=process,
+                     full=full, metrics=tuple(metrics) if metrics else ("gain_db", "gbw_hz", "pm_deg", "power_uw", "margin_min_mv"))["text"]
+
+
+@mcp.tool()
+def cmos_sweep2(path: str | None = None, text: str | None = None, var1: str = "", var2: str = "", lo1: str | float = 0,
+                hi1: str | float = 0, lo2: str | float = 0, hi2: str | float = 0, n: int = 9, metric: str = "pm_deg",
+                values: dict | None = None, process: str | None = None) -> str:
+    """两个变量的网格，记录一个指标：看“哪个区域有解”，给粗扫描定范围。"""
+    return api.sweep2(path, text, var1=var1, var2=var2, lo1=_num(lo1), hi1=_num(hi1), lo2=_num(lo2), hi2=_num(hi2), n=n,
+                      metric=metric, values=values, process=process)["text"]
+
+
+@mcp.tool()
+def cmos_sensitivity(path: str | None = None, text: str | None = None, values: dict | None = None, process: str | None = None,
+                     names: list[str] | None = None, metrics: list[str] | None = None) -> str:
+    """大信号偏置与小信号的相互影响（都在当前工作点上算）：每只管子 gm/gds 对 Vgs/Vds/Vsb 的灵敏度、
+    节点电压对偏置源的灵敏度、直流增益对每只管子 gm/gds 的弹性、各指标对设计变量的灵敏度、偏置窗口。
+    用来回答“为什么增益不够 / 相位裕度对谁最敏感 / 把哪个偏置调哪里”。"""
+    return api.sensitivity(path, text, values, process, names=names, metrics=tuple(metrics) if metrics else None)["text"]
+
+
+# ---------------------------------------------------------------- 优化
+@mcp.tool()
+def cmos_optimize(path: str | None = None, text: str | None = None, goals: list[str] | None = None,
+                  variables: list[str] | None = None, bounds: dict | None = None, values: dict | None = None,
+                  locked: list[str] | None = None, n_scan: int = 200, n_seeds: int = 3, max_iter: int = 40,
+                  time_budget: float = 120.0, process: str | None = None, seed: int = 0, wait: bool = False) -> str:
+    """迭代调参：拉丁超立方粗扫描（丢掉不可行点、统计失败原因）→ 偏置自愈 → 从最好的几个起点做 LM 迭代。
+
+    goals 如 ["pm_deg >= 60", "gain_db >= 60", "power_mw <= 2"]（指标名可带单位，覆盖网表里的 .goals）；
+    variables 只优化这些变量；bounds={"w6": ["50u", "1m"]} 改范围；values 设定/固定其他参数的值；
+    locked 里的是用户要求固定的变量，优化器不动它们。默认放后台跑（wait=False），立刻返回任务号，
+    稍后用 cmos_job 取结果；wait=True 就一直等到跑完（受 time_budget 限制，默认 120 s）。"""
+    def run():
+        return api.optimize(path, text, goals=goals, variables=variables, bounds=_bounds(bounds), values=values, n_scan=int(n_scan),
+                            n_seeds=int(n_seeds), max_iter=int(max_iter), time_budget=float(time_budget), process=process,
+                            seed=int(seed), locked=locked)
+
+    if wait:
+        return run()["text"]
+    return api.start_job("optimize", run)["text"]
+
+
+# ---------------------------------------------------------------- Spectre
+@mcp.tool()
+def cmos_spectre(path: str | None = None, text: str | None = None, values: dict | None = None, process: str | None = None,
+                 models: str = "auto", closed: bool = True, analyses: list[str] | None = None, tran_ns: float = 200.0,
+                 wait: bool = True) -> str:
+    """导出 Spectre 网表，放到本机 VMware 里的 Cadence Spectre 跑（普通账号），取回结果与引擎逐项对照：
+    直流节点/器件参数、开环 A(s)、环路增益与 PM/GM、闭环 H(s)、噪声、阶跃。models="smic" 用 PDK 的 n18/p18（真实器件），
+    "level1" 用引擎的一级模型（只验证数值方法）；auto 按工艺卡选。虚拟机没开会按需无界面启动（约 1 分钟）。"""
+    an = tuple(a.strip().lower() for a in analyses) if analyses else ("dc", "ac", "stb", "noise", "tran")
+    fn = lambda: api.spectre(path, text, values, process, models=models, closed=closed, analyses=an, tran_ns=float(tran_ns))  # noqa: E731
+    if wait:
+        return fn()["text"]
+    return api.start_job("spectre", fn)["text"]
+
+
+@mcp.tool()
+def cmos_calibrate(types: list[str] | None = None, jobs: int = 4, wait: bool = False) -> str:
+    """用虚拟机里的 Spectre 跑一批单管，把 PDK 模型（n18/p18）拟合成引擎工艺卡 process/smic018_tt.json。约 4 分钟。
+    一般不用重跑；只有 PDK 或工艺角变了才需要。默认放后台。"""
+    t = tuple(x.strip().lower() for x in types) if types else ("nmos", "pmos")
+    if wait:
+        return api.calibrate(t, int(jobs))["text"]
+    return api.start_job("calibrate", api.calibrate, t, int(jobs))["text"]
+
+
+# ---------------------------------------------------------------- 步进循环与浮窗
+@mcp.tool()
+def cmos_loop_reset(path: str | None = None, text: str | None = None, goals: list[str] | None = None, values: dict | None = None,
+                    locked: list[str] | None = None, bounds: dict | None = None, process: str | None = None, note: str = "") -> str:
+    """开一个步进设计循环：目标（如 ["pm_deg >= 65"]）、锁定变量、范围、起点写进循环历史；随后用 cmos_iterate 一步步走。"""
+    return api.loop_reset(path, text, goals, values, locked, _bounds(bounds), process, note)["text"]
+
+
+@mcp.tool()
+def cmos_iterate(path: str | None = None, text: str | None = None, goals: list[str] | None = None, values: dict | None = None,
+                 locked: list[str] | None = None, bounds: dict | None = None, apply: bool = False, step: float = 0.15,
+                 process: str | None = None, note: str = "", fast: bool = False) -> str:
+    """循环的一步：分析当前数值 → 判定目标 → 按灵敏度给出下一组建议数值。values 缺省沿用上一轮；
+    apply=true 直接采纳建议作为当前值；step 是归一化步长（0.1 稳妥、0.2 激进）。每步都会写进实时浮窗的历史。"""
+    return api.iterate(path, text, goals, values, locked, _bounds(bounds), apply, step, process, note, fast)["text"]
+
+
+@mcp.tool()
+def cmos_loop_server(action: str = "start") -> str:
+    """浮窗服务：action=start 起 localhost 服务（返回 loop.html 的 URL，浏览器打开即实时浮窗，每 1 s 刷新）；stop 停止。"""
+    return api.loop_server(action)["text"]
+
+
+# ---------------------------------------------------------------- 虚拟机查看与操作
+@mcp.tool()
+def cmos_vm(action: str = "status", command: str = "") -> str:
+    """查看与操作 VMware 里的 Cadence 虚拟机。action：status（状态）/ start（无界面启动）/ screenshot（客户机截屏拉回本地，
+    助手直接查看图片）/ exec（执行一段 shell 并返回输出）/ ocean（跑一段 OCEAN 脚本）/ view（生成自动刷新的 vmview.html）。
+    只用普通账号，只在插件目录下写文件，不自动关机。GUI 鼠标键盘级操作不在此工具里（需要时用宿主的 computer-use 插件）。"""
+    return api.vm(action, command)["text"]
+
+
+# ---------------------------------------------------------------- 后台任务
+@mcp.tool()
+def cmos_job(job_id: str) -> str:
+    """查后台任务（cmos_optimize / cmos_spectre / cmos_calibrate 用 wait=False 启动的）：还在跑就稍等再查，跑完给出完整结果。"""
+    return api.job(job_id)["text"]
+
+
+@mcp.tool()
+def cmos_jobs() -> str:
+    """列出当前的后台任务。"""
+    js = api.job_list()
+    if not js:
+        return "没有后台任务。"
+    return "\n".join(f"{j['id']}  {j['kind']:<10} {j['status']:<8} 已用 {j['elapsed']:.0f} s" for j in js)
+
+
+# ---------------------------------------------------------------- 面板
+try:
+    from cmoslab import panel as PANEL
+
+    @mcp.tool()
+    def cmos_panel(out_dir: str = "", source: str = "latest", title: str = "") -> str:
+        """生成智能展示面板（自包含 HTML：电路图、器件表、波特图、零极点、阶跃、噪声、扫描、迭代轨迹）。
+        out_dir 是面板文件要放到的目录（内嵌显示时用会话的 visualizations 目录）；source 取 latest / analysis /
+        optimize / sweep / sensitivity / spectre，或某个结果 json 的路径。返回文件路径和引用方式。"""
+        r = PANEL.build(out_dir or api.out_dir(), source=source, title=title)
+        return r["text"]
+except ImportError:                                              # 面板模块还没装上就不注册这个工具
+    pass
+
+
+class _StdoutGuard:
+    """stdout 是 JSON-RPC 信道：MCP 只用它的 ``.buffer``，其余任何 write / print 都改道到 stderr。"""
+
+    def __init__(self, real):
+        self._real = real
+
+    @property
+    def buffer(self):
+        return self._real.buffer
+
+    def write(self, s):
+        return sys.stderr.write(s)
+
+    def flush(self):
+        sys.stderr.flush()
+
+    def reconfigure(self, **kw):
+        return None
+
+    def isatty(self):
+        return False
+
+    def __getattr__(self, k):
+        return getattr(sys.stderr, k)
+
+
+if __name__ == "__main__":
+    sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+    sys.stdout = _StdoutGuard(sys.__stdout__)
+    try:
+        mcp.run(transport="stdio")
+    except KeyboardInterrupt:
+        pass
