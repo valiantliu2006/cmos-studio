@@ -70,7 +70,7 @@ Spectre 那边跑的分析：`dc`（`oppoint=rawfile` + `info what=oppoint` 取�
 ## 五、文件与虚拟机
 
 - 导出的网表：`<工作区>/out/cmoslab/spec_*.scs`；原始 PSF：`out/spectre/<tag>/`；对照：`spec_*_compare.json`；日志 `spectre.log`。
-- 虚拟机里只在 `/home/zl1027/lab/cmoslab`（配置里的 `guest_dir`）下读写，用普通账号，不改已有文件，不自动关机；没开机时按需无界面启动（约 1 分钟）。
+- 虚拟机里只在 `/home/<user>/lab/cmoslab`（配置里的 `guest_dir`）下读写，用普通账号，不改已有文件，不自动关机；没开机时按需无界面启动（约 1 分钟）。
 - 连接配置（`user`、`password`、`vmx`、`vmrun`、`model_lib` …）放在 **`config/cadence.local.json`**（已被 `.gitignore` 忽略），查找顺序：环境变量 `CMOSLAB_CONFIG` → 插件数据目录 → `<工作区>/config/` → 插件目录 `config/`。**密码不要写进对话、网表或文档。**
 - PDK 模型：`/opt/SMIC18_2017/models/spectre/ms018_enhanced_v1p11_spe.lib` 的 `section=tt`；导出时 `include` 它。
 

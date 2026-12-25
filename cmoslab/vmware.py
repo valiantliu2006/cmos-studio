@@ -2,7 +2,7 @@
 
 约定（来自用户的注意事项）：
 * 只用普通账号登录（配置里的 ``user``），绝不使用 root；
-* 只在 ``guest_dir``（默认 /home/zl1027/lab/cmoslab）下读写，不改虚拟机里已有的文件；
+* 只在 ``guest_dir``（默认 /home/<user>/lab/cmoslab）下读写，不改虚拟机里已有的文件；
 * 不会自动关机。虚拟机没开时可以按需无界面启动（``nogui``）。
 
 账号密码只放在 ``config/cadence.local.json``（已被 .gitignore 忽略）里，查找顺序：
@@ -25,9 +25,9 @@ DEFAULTS = {
     "vmrun": r"C:\Program Files (x86)\VMware\VMware Workstation\vmrun.exe",
     "vmx_glob": r"C:\CadenceVM\*\*.vmx",
     "vmx": None,
-    "user": "zl1027",
+    "user": "your_vm_user",
     "password": None,
-    "guest_dir": "/home/zl1027/lab/cmoslab",
+    "guest_dir": "/home/<user>/lab/cmoslab",
     "env": ". /opt/bashrc >/dev/null 2>&1",
     "model_lib": "/opt/SMIC18_2017/models/spectre/ms018_enhanced_v1p11_spe.lib",
     "model_sections": ["tt", "bjt_tt", "dio_tt", "res_tt", "mim_tt", "var_tt"],
