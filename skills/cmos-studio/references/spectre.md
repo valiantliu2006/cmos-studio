@@ -84,4 +84,4 @@ Spectre 那边跑的分析：`dc`（`oppoint=rawfile` + `info what=oppoint` 取�
 ## 七、进 Cadence 继续做
 
 - `spec_*.scs` 可以直接在 ADE 里 `Simulation → Netlist → Load` 后跑，或在虚拟机命令行 `spectre spec_xxx.scs`。
-- 要把调好的尺寸画成 Virtuoso 原理图并保存成 cell：见 `cmos_writeback`（SKILL 脚本在虚拟机里建 cellview）。
+- 当前 0.6.1 未注册 `cmos_writeback` 一键回写工具。确认最终尺寸后，可经用户授权通过 `cmos_gui_observe` / `cmos_gui_input` 在明确的 Virtuoso 测试副本中修改并核对，或由用户按修改表自行操作；不能保证通用自动创建 cellview。

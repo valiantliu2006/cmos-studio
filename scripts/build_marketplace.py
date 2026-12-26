@@ -11,7 +11,7 @@ from pathlib import Path
 import shutil
 
 ROOT = Path(__file__).resolve().parents[1]
-DIRS = (".zcode-plugin", "commands", "skills", "cmoslab", "server", "process", "examples", "tests", "scripts", "hooks")
+DIRS = (".zcode-plugin", "commands", "skills", "cmoslab", "server", "process", "examples", "tests", "scripts", "hooks", "docs")
 FILES = (".mcp.json", ".gitignore", "README.md", "LICENSE", "requirements.txt", "marketplace.json")
 
 
