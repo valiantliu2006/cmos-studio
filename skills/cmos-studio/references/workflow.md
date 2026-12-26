@@ -87,7 +87,7 @@
 `cmos_spectre(path, values=调好的值, models="smic")`。看对照表里每组的最大相对误差（`spectre.md` 有各组的合理量级）。虚拟机问题不要反复重试。
 
 ### 第 6 步：展示
-`cmos_panel(source="optimize")`（或 `latest` / `analysis` / `sweep` / `spectre`）生成面板；把返回的文件路径和引用方式给用户。
+`cmos_panel(source="optimize")`（或 `latest` / `analysis` / `sweep` / `spectre`）生成面板；把返回的文件路径和引用方式给用户。检查返回的电路图验收：两种布局的异网交叉均为 0；若快照不完整，重新运行对应工具。不要借用其他分析的原理图。详见 `cmos_help(topic="schematic")`。
 
 ### 第 7 步：回写 Virtuoso（可选）
 调好以后如果要进 Cadence：`cmos_spectre` 导出的网表在 `out/cmoslab/spec_*.scs`，可以直接在 ADE 里导入；回写原理图的 `cmos_writeback` 见 `spectre.md`。

@@ -12,7 +12,7 @@ description: >-
 ## 开工前
 
 1. 先调 `cmos_status` 确认环境（工艺卡、示例、虚拟机通道是否可用）。
-2. 需要查网表语法、指标名、公式时调 `cmos_help(topic)`：`workflow` `netlist` `metrics` `goals` `spectre` `analysis` `formulas` `devices` `stages`。
+2. 需要查网表语法、指标名、公式时调 `cmos_help(topic)`：`workflow` `netlist` `metrics` `goals` `spectre` `analysis` `formulas` `devices` `stages` `schematic`。
    这些文件就在本技能的 `references/` 目录，也可以直接读。
 
 ## 标准流程
@@ -35,3 +35,5 @@ description: >-
 - **先粗后细**：高维多变量先用 `cmos_optimize` 的粗扫描找合理区域/起点，再做迭代细化；范围不清时先 `cmos_sweep2`。
 - **调完复核**：关键设计跑 `cmos_spectre`；差异大先分清是模型误差（一级模型 vs PDK）还是设计问题。
 - **阻塞就报告**：直流不收敛、虚拟机连不上 → 把报错原文和已有结果给用户并给出下一步，不反复重试、不猜着改。
+
+- **电路图必须从解析后的网表生成。** 用 `cmos_panel(source=明确的结果)`，查看返回的宽版/窄版验收状态；异网交叉必须为 0，所有 D/G/S/B 及受控源端口必须保留。不允许通过模仿图形、删线、改变网络名来美化。局部不可无交叉布线时使用完全相同的网络标签；有警告则重新分析原网表而不是猜测。说明和回归测试见 `references/schematic.md`（`cmos_help(topic="schematic")`）。

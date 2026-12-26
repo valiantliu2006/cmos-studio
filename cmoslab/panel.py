@@ -15,6 +15,7 @@ import html
 import json
 import math
 import os
+import re
 import time
 
 from . import api
@@ -59,7 +60,7 @@ def load(source: str = "latest", out_dir: str | None = None) -> dict:
     specs = sorted(glob.glob(os.path.join(d, "spec_*_compare.json")), key=os.path.getmtime)
     if specs:
         cands.append((os.path.getmtime(specs[-1]), "spectre", specs[-1]))
-    if not cands:
+    if not cands and not os.path.isfile(source or ""):
         raise FileNotFoundError(f"{d} 里还没有结果：先运行 cmos_analyze / cmos_optimize / cmos_sweep")
     cands.sort()
     pick = {c[1]: c for c in cands}
@@ -76,20 +77,13 @@ def load(source: str = "latest", out_dir: str | None = None) -> dict:
     if kind is None:
         kind = "spectre" if "worst" in prim else "optimize" if "trace" in prim else "analysis" if "metrics" in prim else "sweep"
 
-    def read(p):
-        with open(p, encoding="utf-8") as f:
-            return json.load(f)
-
     if kind in ("analysis", "optimize"):
         base = prim["analysis"] if kind == "optimize" else prim
         meta, circuit = prim.get("meta") or {}, prim.get("circuit")
     else:
-        base, meta, circuit = None, {}, None
-        for _, k, p in sorted(cands, reverse=True):
-            if k in ("analysis", "optimize"):
-                b = read(p)
-                base, meta, circuit = (b["analysis"] if k == "optimize" else b), (b.get("meta") or {}), b.get("circuit")
-                break
+        # Never borrow an unrelated analysis merely because it is newest.
+        # New sweep/Spectre results carry their own exact circuit snapshot.
+        base, meta, circuit = None, prim.get("meta") or {}, prim.get("circuit")
     return {"kind": kind, "prim": prim, "base": base, "meta": meta, "circuit": circuit, "dir": d, "path": path}
 
 
@@ -326,272 +320,7 @@ def range_bar(lo, hi, log, before, after):
 
 
 # ---------------------------------------------------------------- 电路图
-class _Sch:
-    """按 (a, b) 画图的薄封装：横版 a 是横坐标；竖版（窄屏）把 a、b 对调，信号从上往下流。"""
-
-    def __init__(self, tall: bool):
-        self.tall, self.o = tall, []
-
-    def X(self, a, b):
-        return b if self.tall else a
-
-    def Y(self, a, b):
-        return a if self.tall else b
-
-    def line(self, a1, b1, a2, b2, cls="wire"):
-        self.o.append(f'<line class="{cls}" x1="{self.X(a1, b1):.1f}" y1="{self.Y(a1, b1):.1f}" '
-                      f'x2="{self.X(a2, b2):.1f}" y2="{self.Y(a2, b2):.1f}"/>')
-
-    def poly(self, pts, cls="wire"):
-        self.o.append('<polyline class="%s" points="%s"/>' % (cls, " ".join(f"{self.X(a, b):.1f},{self.Y(a, b):.1f}" for a, b in pts)))
-
-    def circle(self, a, b, r, cls="sym"):
-        self.o.append(f'<circle class="{cls}" cx="{self.X(a, b):.1f}" cy="{self.Y(a, b):.1f}" r="{r}"/>')
-
-    def rect(self, a, b, da, db, cls="sym"):
-        x, y = self.X(a - da, b - db), self.Y(a - da, b - db)
-        w_, h_ = (2 * db, 2 * da) if self.tall else (2 * da, 2 * db)
-        self.o.append(f'<rect class="{cls}" x="{x:.1f}" y="{y:.1f}" width="{w_:.1f}" height="{h_:.1f}"/>')
-
-    def arrow(self, a, b, da, db):
-        """尖端在 (a, b)、指向 (da, db) 的小箭头。"""
-        pa, pb = -db, da
-        for s in (-1, 1):
-            self.line(a - 4 * da + 3 * s * pa, b - 4 * db + 3 * s * pb, a, b, "sym")
-
-    def label(self, a, b, text, where, d=0.0, cls="sym-t"):
-        t = self.tall
-        if where == "left":
-            x, y, an = (b - d, a, "end") if t else (a - d, b, "end")
-        elif where == "right":
-            x, y, an = (b + d, a, "start") if t else (a + d, b, "start")
-        elif where == "above":
-            x, y, an = (b, a - d, "middle") if t else (a, b - d, "middle")
-        else:
-            x, y, an = (b, a + d, "middle") if t else (a, b + d, "middle")
-        self.o.append(f'<text class="{cls}" x="{x:.1f}" y="{y + 4:.1f}" text-anchor="{an}">{esc(text)}</text>')
-
-
-def schematic(circ, nodes, tall=False) -> str:
-    """电路图（自动布局）：信号从左到右（竖版从上到下）按级排，电源在上、地在下，节点线的高度按直流电压排。"""
-    moses, elems = circ["moses"], circ["elems"]
-    outs = [o.lower() for o in circ.get("outs") or []]
-    G = "0"
-    v = {k.lower(): float(x) for k, x in (nodes or {}).items()}
-    vs = [e for e in elems if e["kind"] == "V"]
-    vdd = None
-    if vs:
-        top_src = max(vs, key=lambda e: abs(e["dc"]))
-        if abs(top_src["dc"]) >= 0.8 * circ.get("vdd", 1.8):
-            vdd = top_src["a"] if top_src["a"] != G else top_src["b"]
-    nets = sorted(({n for m in moses for n in (m["d"], m["g"], m["s"], m["b"])} |
-                    {n for e in elems for n in (e["a"], e["b"])}) - {G})
-    order = sorted([n for n in nets if n != vdd], key=lambda n: (-v.get(n, 0.0), n))
-    top, pb = (34.0, 24.0) if vdd else (26.0, 24.0)
-    if not tall:
-        pb = 30.0
-    brow = {vdd: top} if vdd else {}
-    brow.update({n: top + 50.0 + i * pb for i, n in enumerate(order)})
-    bgnd = top + 50.0 + len(order) * pb + 14.0
-    brow[G] = bgnd
-
-    # 级数：电源 / 输入 / 偏置源驱动的网络是 0 级，沿“栅极 → 沟道”往后推；离输出的沟道跳数把输出级排到最右
-    src_nets = {n for e in vs for n in (e["a"], e["b"]) if n != G}
-    lvl = {n: 0 for n in src_nets}
-    for _ in range(80):
-        changed = False
-        for m in moses:
-            lg = lvl.get(m["g"])
-            if lg is None:
-                continue
-            for n in (m["d"], m["s"]):
-                if lvl.get(n, -1) < lg + 1:
-                    lvl[n], changed = lg + 1, True
-        if not changed:
-            break
-    dist = {o: 0 for o in outs if o != G}
-    q = list(dist)
-    while q:
-        n = q.pop()
-        for m in moses:
-            for a_, b_ in ((m["d"], m["s"]), (m["s"], m["d"])):
-                if a_ == n and b_ != G and b_ not in dist:
-                    dist[b_], q = dist[n] + 1, q + [b_]
-    lmax = max([lvl.get(m["g"], 0) + 1 for m in moses] or [1])
-    cols = {}
-    for m in moses:
-        d_ = [dist[n] for n in (m["d"], m["s"]) if n in dist]
-        c = max(lvl.get(m["g"], 0) + 1, lmax - min(d_)) if d_ else lvl.get(m["g"], 0) + 1
-        cols.setdefault(c, []).append(m)
-    pas = [e for e in elems if e["kind"] in ("R", "C", "L", "I", "V")]
-    xpos = {}
-    left = [e for e in pas if e["kind"] == "V"]
-    for i, e in enumerate(left):
-        xpos[e["name"]] = 72.0 + 50.0 * i
-    a = (72.0 + 50.0 * max(len(left) - 1, 0) + 70.0) if left else 116.0
-    pos = {}
-    for c in sorted(cols):
-        for m in sorted(cols[c], key=lambda m: (-max(v.get(m["d"], 0.0), v.get(m["s"], 0.0)), m["name"])):
-            pos[m["name"]] = a
-            a += 88.0
-        a += 46.0
-    aend = a
-
-    anch = {n: [] for n in nets}
-
-    def _anch(n, x):
-        if n in anch:
-            anch[n].append(x)
-
-    for m in moses:
-        for n in (m["d"], m["s"]):
-            _anch(n, pos[m["name"]])
-        _anch(m["g"], pos[m["name"]] - 18.0)
-
-    def base_an(e):
-        A, Bb = anch.get(e["a"], []), anch.get(e["b"], [])
-        if A and Bb:
-            return A if len(A) <= len(Bb) else Bb
-        return A or Bb
-
-    tmp = []
-    for e in pas:
-        if e["kind"] == "V":
-            continue
-        an = base_an(e)
-        tmp.append((max(an) + 36.0 if an else aend + 20.0, e))
-    prev = -1e9
-    for x0, e in sorted(tmp, key=lambda t: (t[0], t[1]["name"])):
-        xpos[e["name"]] = max(x0, prev + 44.0)
-        prev = xpos[e["name"]]
-
-    span, conn = {}, {n: 0 for n in nets}
-
-    def add(n, x):
-        lo, hi = span.get(n, (x, x))
-        span[n] = (min(lo, x), max(hi, x))
-
-    for m in moses:
-        for n in (m["d"], m["s"]):
-            add(n, pos[m["name"]])
-            conn[n] = conn.get(n, 0) + 1
-        conn[m["g"]] = conn.get(m["g"], 0) + 1
-    for e in pas:
-        if e["name"] in xpos:
-            add(e["a"], xpos[e["name"]])
-            add(e["b"], xpos[e["name"]])
-            conn[e["a"]] = conn.get(e["a"], 0) + 1
-            conn[e["b"]] = conn.get(e["b"], 0) + 1
-    joins = []
-    for m in moses:
-        g, aj = m["g"], pos[m["name"]] - 18.0
-        if g in span:
-            lo, hi = span[g]
-            joins.append((g, min(max(aj, lo), hi)))
-    for g, j in joins:
-        add(g, j)
-
-    S = _Sch(tall)
-    amax = max(list(xpos.values()) + list(pos.values()) + [hi for _, hi in span.values()])
-    for n, (lo, hi) in span.items():
-        S.line(lo, brow[n], hi, brow[n], "rail" if n in (vdd, G) else "net")
-    for n, (lo, hi) in span.items():
-        if conn.get(n, 0) < 3:
-            continue
-        for x in anch.get(n, []):
-            if lo < x < hi:
-                S.circle(x, brow[n], 2.6, "dot")
-    in_nodes = {n.lower() for e in elems if e["name"] in (circ.get("ins") or []) for n in (e["a"], e["b"])} - {G}
-    for n, (lo, hi) in span.items():
-        if n == G:
-            txt, cls = "GND 0 V", "net-t"
-        elif n == vdd:
-            txt, cls = f"VDD {E(v.get(n), 'V')}", "net-t"
-        else:
-            txt = n + (f" {E(v.get(n), 'V')}" if n in v else "")
-            txt += "（输出）" if n in outs else ("（输入）" if n in in_nodes else "")
-            cls = "out-t" if n in outs else "net-t"
-        if tall:
-            S.label(lo - 7.0, brow[n], txt, "above", 0.0, cls)
-        else:
-            S.label(lo + 4.0, brow[n] - 4.0, txt, "right", 0.0, cls)
-
-    for m in moses:
-        a_ = pos[m["name"]]
-        bd, bs = brow[m["d"]], brow[m["s"]]
-        bm, g, aj = (bd + bs) / 2.0, m["g"], pos[m["name"]] - 18.0
-        S.poly([(a_ - 12.0, bm), (aj, bm), (aj, brow.get(g, bm)), (dict(joins).get(g, aj), brow.get(g, bm))])
-        S.line(a_, bd, a_, bs)
-        S.line(a_ - 6.0, bm - 9.0, a_ - 6.0, bm + 9.0, "sym")
-        S.line(a_ - 6.0, bm, a_ - 12.0, bm)
-        S.line(a_, bm, a_ + 7.0, bm, "sym")
-        nmos = m["type"] == "nmos"
-        S.arrow(a_ if nmos else a_ + 7.0, bm, -1.0 if nmos else 1.0, 0.0)
-        wl = "%.3g/%.3g µm" % (m["w"] * 1e6, m["l"] * 1e6)
-        if m.get("nf", 1) != 1 or m.get("m", 1) != 1:
-            wl += " ×%g" % (max(m.get("nf", 1), 1.0) * max(m.get("m", 1), 1.0))
-        bulk = m["b"] if m["b"] != G else "gnd"
-        if tall:
-            S.label(a_ - 30.0, bm, m["name"], "above")
-            S.label(a_ + 11.0, bm, bulk, "below")
-            S.label(a_ + 11.0, bm, wl, "below", 12.0)
-        else:
-            S.label(a_ - 16.0, bm, m["name"], "left")
-            S.label(a_ + 9.0, bm, bulk, "right")
-            S.label(a_ + 9.0, bm + 15.0, wl, "right")
-
-    for e in pas:
-        if e["name"] not in xpos or e["a"] not in brow or e["b"] not in brow:
-            continue
-        x = xpos[e["name"]]
-        ba, bb = brow[e["a"]], brow[e["b"]]
-        if ba == bb:
-            continue
-        mid, k = (ba + bb) / 2.0, e["kind"]
-        val = {"V": lambda: E(abs(e["dc"]), "V"), "I": lambda: E(abs(e["value"]), "A"), "R": lambda: E(e["value"], "Ω"),
-               "C": lambda: E(e["value"], "F"), "L": lambda: E(e["value"], "H")}[k]()
-        if k in ("V", "I"):
-            S.line(x, ba, x, mid - 9.0)
-            S.line(x, mid + 9.0, x, bb)
-            S.circle(x, mid, 9.0)
-            if k == "V":
-                bpos = brow[e["a"] if v.get(e["a"], 0.0) >= v.get(e["b"], 0.0) else e["b"]]
-                S.label(x - 7.0, bpos - (9.0 if bpos > mid else -9.0), "+", "above")
-            else:
-                dirn = 1.0 if bb > ba else -1.0
-                S.line(x, mid - 5.0 * dirn, x, mid + 5.0 * dirn, "sym")
-                S.arrow(x, mid + 5.0 * dirn, 0.0, dirn)
-        elif k == "R":
-            S.line(x, ba, x, mid - 12.0)
-            S.line(x, mid + 12.0, x, bb)
-            S.rect(x, mid, 5.0, 12.0)
-        elif k == "C":
-            S.line(x, ba, x, mid - 2.5)
-            S.line(x, mid + 2.5, x, bb)
-            S.line(x - 7.0, mid - 2.5, x + 7.0, mid - 2.5, "sym")
-            S.line(x - 7.0, mid + 2.5, x + 7.0, mid + 2.5, "sym")
-        else:
-            S.line(x, ba, x, mid - 13.0)
-            S.line(x, mid + 13.0, x, bb)
-            for t in (-8.0, 0.0, 8.0):
-                S.circle(x, mid + t, 4.0)
-        if e["name"] in xpos and xpos[e["name"]] < 116.0:        # 左侧的源：名字和数值叠放在左边
-            if tall:
-                S.label(x - 16.0, mid, e["name"], "above")
-                S.label(x + 16.0, mid, val, "below")
-            else:
-                S.label(x - 13.0, mid - 5.0, e["name"], "left")
-                S.label(x - 13.0, mid + 12.0, val, "left")
-        elif tall:
-            S.label(x - 16.0, mid, e["name"], "above")
-            S.label(x + 16.0, mid, val, "below")
-        else:
-            S.label(x - 15.0, mid, e["name"], "left")
-            S.label(x + 14.0, mid, val, "right")
-    W, H = (bgnd + 46.0, amax + 72.0) if tall else (amax + 96.0, bgnd + 46.0)
-    name = "电路图（竖版：信号从上到下）" if tall else "电路图"
-    return (f'<svg class="chart sch" viewBox="0 0 {W:.0f} {H:.0f}" role="img" aria-label="{name}"><title>{name}</title>'
-            + "".join(S.o) + "</svg>")
+from .schematic import schematic
 
 
 # ---------------------------------------------------------------- 正文
@@ -667,14 +396,14 @@ def render(doc: dict, title: str = "", fragment: bool = False, root: str = "cml"
     add('<div class="kpis" aria-label="关键指标">' + "".join(K) + "</div>")
 
     # ---- 电路图
-    if circuit and (base or {}).get("nodes"):
-        body = (f'<div class="sch-wide">{schematic(circuit, base["nodes"], tall=False)}</div>'
-                f'<div class="sch-tall">{schematic(circuit, base["nodes"], tall=True)}</div>'
-                f'<p class="{U["note"]}">箭头指向沟道的是 NMOS、离开沟道的是 PMOS；管子旁边标的是衬底接的网络。'
-                f'连线粗细不代表实际尺寸，器件大小见下表。</p>')
+    if circuit:
+        body = (f'<div class="sch-wide">{schematic(circuit, (base or {}).get("nodes"), tall=False)}</div>'
+                f'<div class="sch-tall">{schematic(circuit, (base or {}).get("nodes"), tall=True)}</div>'
+                f'<p class="{U["note"]}">同名网络标签表示电气相连；空心小圆为标签端点，实心点为同网分支。'
+                f'仅在无交叉、无遮挡时画导线，否则使用标签。MOS 四端均按网表连接，布局与直流电压无关。</p>')
         sec("sch", "电路图", body)
-    elif circuit:
-        sec("sch", "电路图", f'<p class="{U["note"]}">这次结果里没有直流工作点，画不了电路图；重新运行 cmos_analyze 即可。</p>')
+    else:
+        sec("sch", "电路图", f'<p class="{U["note"]}">此结果没有自己的网表快照；请重新运行对应工具或选择 analysis / optimize。不会借用其他结果的电路图。</p>')
 
     # ---- 器件工作点
     devs = (base or {}).get("devices") or []
@@ -1020,11 +749,11 @@ def _shell(body: str, fragment: bool, root: str, path: str) -> str:
 @media (min-width:@B1I@) and (max-width:@B2@){@ROOT@ .vmd{display:block}}
 @media (min-width:@B2I@){@ROOT@ .vxl{display:block}}
 @ROOT@ .sch-tall{display:block}@ROOT@ .sch-wide{display:none}
-@ROOT@ .sch-tall svg{max-width:520px;margin:0}
+@ROOT@ .sch-tall,@ROOT@ .sch-wide{overflow-x:auto}
+@ROOT@ .sch-tall svg{margin:0}
 @media (min-width:@B2I@){@ROOT@ .sch-wide{display:block}@ROOT@ .sch-tall{display:none}}
 @ROOT@ svg text{fill:var(--cml-fg);font-size:12px;font-family:var(--font-sans)}
-@ROOT@ .sch-wide svg text{font-size:13.5px}
-@ROOT@ .sch-tall svg text{font-size:12.5px}
+@ROOT@ .sch svg text,@ROOT@ svg.sch text{font-size:13px;font-family:var(--font-mono,monospace)}
 @ROOT@ svg.chart .lab{fill:var(--cml-muted)}
 @ROOT@ svg.chart .grid{stroke:var(--cml-grid);stroke-width:1}
 @ROOT@ svg.chart .frame{fill:none;stroke:var(--cml-border)}
@@ -1044,7 +773,8 @@ def _shell(body: str, fragment: bool, root: str, path: str) -> str:
 @ROOT@ .sch .sym,.sch circle,.sch rect{fill:none;stroke:var(--cml-fg);stroke-width:1.4}
 @ROOT@ .sch circle.dot{fill:var(--cml-fg);stroke:none}
 @ROOT@ .sch .sym-t{font-weight:500}
-@ROOT@ .sch .net-t{fill:var(--cml-muted)}
+@ROOT@ .sch .net-t{fill:var(--cml-fg);font-weight:600}
+@ROOT@ .sch circle.terminal{fill:var(--cml-surface,white);stroke:var(--cml-fg);stroke-width:1.3}
 @ROOT@ .sch .out-t{font-weight:600}
 @ROOT@ .c-list{margin:var(--sp-2) 0 0;padding-left:1.25em}
 @ROOT@ .c-list li{margin:2px 0}
@@ -1184,8 +914,17 @@ def build(out_dir: str | None = None, source: str = "latest", title: str = "") -
         page_path = os.path.join(d, "cmos-panel-page.html")
         with open(frag_path, "w", encoding="utf-8", newline="\n") as f:
             f.write(render(doc, title=title, fragment=True, root=root))
+        page = render(doc, title=title, fragment=False, root=root)
         with open(page_path, "w", encoding="utf-8", newline="\n") as f:
-            f.write(render(doc, title=title, fragment=False, root=root))
+            f.write(page)
+        counts = re.findall(r'data-crossings="(\d+)" data-routed-nets="(\d+)"', page)
+        sch_status = [{"layout": layout, "crossings": int(c), "routed_nets": int(n)}
+                      for layout, (c, n) in zip(("wide", "tall"), counts)]
+        if len(sch_status) == 2:
+            sch_text = "电路图验收：宽版/窄版均通过网表端口与交叉检查；异网交叉 0；" + "、".join(
+                f"{x['layout']} 直接布线网络 {x['routed_nets']}" for x in sch_status) + "。其余连接用同名标签。\n"
+        else:
+            sch_text = "电路图未通过生成条件；请查看面板提示，重新分析对应网表，勿手工猜连线。\n"
         size = os.path.getsize(frag_path) / 1e6
         kind = doc["kind"]
         mt = doc.get("meta") or {}
@@ -1194,8 +933,9 @@ def build(out_dir: str | None = None, source: str = "latest", title: str = "") -
                 f"- 独立页面：{page_path}\n"
                 f'在回复里单独一行写 ::visualize{{"path":"{frag_path.replace(chr(92), "/")}"}} 就能直接显示；'
                 f"独立页面可以用浏览器打开。面板里可以改参数数值，提交后会生成一条重新分析的请求。\n"
+                + sch_text
                 + ("片段超过 1 MB，宿主可能不显示：请改用独立页面的链接。\n" if size > 1.0 else ""))
-        return api._ok(text, {"fragment": frag_path, "page": page_path, "source": kind, "bytes": int(size * 1e6)},
+        return api._ok(text, {"fragment": frag_path, "page": page_path, "source": kind, "bytes": int(size * 1e6), "schematic": sch_status},
                        {"fragment": frag_path, "page": page_path})
     except Exception as ex:                                      # noqa: BLE001
         return api.fail(f"{type(ex).__name__}: {ex}")

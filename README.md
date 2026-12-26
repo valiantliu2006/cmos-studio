@@ -34,7 +34,7 @@ CMOS 电路智能设计与调参工具流（ZCode 插件）。在聊天里用自
 .zcode-plugin/plugin.json   插件清单
 .mcp.json                   MCP 服务器配置（Python 解释器用绝对路径）
 server/serve_mcp.py         MCP 服务器（stdio）
-cmoslab/                    引擎：netlist mosfet dc mna ac metrics bias topology sweep optimize spectre compare calibrate vmware api panel
+cmoslab/                    引擎：netlist mosfet dc mna ac metrics bias topology sweep optimize spectre compare calibrate vmware api panel schematic
 process/                    工艺卡（textbook18、textbook05、smic018_typ 内置；smic018_tt.json 由 PDK 校准）
 examples/                   示例网表
 skills/cmos-studio/         技能卡 + references（工作流、网表语法、指标、目标、Spectre、分析方法、公式、器件、结构）
@@ -61,3 +61,14 @@ C:\Users\ljw20\anaconda3\python.exe -m cmoslab.api optimize examples\two_stage_m
 
 - 已验证：直流 / 小信号 / 交流 / 环路 / 噪声 / 阶跃与 Spectre（引擎一级模型导出）逐项对照 ≤ 1%；SMIC 真实器件（BSIM4）电路级对照见 `references/spectre.md`；回归测试 11 项通过；MCP 握手与全部工具。
 - 未验证：在 ZCode 界面里安装后的实际调用（需要用户手动安装后试）；面板（开发中）；回写 Virtuoso（开发中）。
+
+## 原理图生成与验收（0.2.1）
+
+`cmos_panel(source="analysis")` 按网表的真实端口绘图，不再用直流电压决定器件位置。宽版和窄版分别布线；导线不能在异网之间交叉、重叠或穿过器件。若相连端口无法安全画线，使用同名网络标签（不是断路）；实心点只表示同网分支。输出包含布线验收状态。参见 `cmos_help(topic="schematic")`。
+
+本地源码目录运行：
+```bash
+python -m unittest discover -s tests -v
+python -m cmoslab.api analyze examples/two_stage_miller.sp
+```
+随后在本地助手调用 `cmos_panel(source="analysis")`。若从旧版本升级，刷新插件市场并更新安装；旧 E/G/F/H 快照可能缺失控制端数据，需重新分析。不支持把面板原理图当作 Cadence 原理图/LVS 或版图。

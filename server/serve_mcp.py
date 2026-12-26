@@ -57,7 +57,7 @@ def _bounds(b):
 def cmos_help(topic: str = "workflow") -> str:
     """使用说明与公式速查。topic：workflow（工作流与各工具用法）/ netlist（网表语法）/ metrics（指标名与单位）/
     goals（目标与约束）/ spectre（Spectre 复核）/ analysis（电路分析方法）/ formulas（CMOS 参数与公式总结）/
-    devices（MOS 参数：W/L、Cox、Cgd、gm、gmb、ro …）/ stages（各类电路连接方式：五种管子角色、级联结构）。"""
+    devices（MOS 参数：W/L、Cox、Cgd、gm、gmb、ro …）/ stages（各类电路连接方式：五种管子角色、级联结构）/ schematic（电路图绘制与验收）。"""
     base = ROOT / "skills" / "cmos-studio" / "references"
     topic = (topic or "workflow").strip().lower()
     alias = {"流程": "workflow", "网表": "netlist", "指标": "metrics", "目标": "goals", "公式": "formulas", "参数": "devices",
@@ -65,9 +65,9 @@ def cmos_help(topic: str = "workflow") -> str:
     topic = alias.get(topic, topic)
     cand = {"workflow": ["workflow.md"], "netlist": ["netlist.md"], "metrics": ["metrics.md"], "goals": ["goals.md"],
             "spectre": ["spectre.md"], "analysis": ["analysis.md"], "formulas": ["formulas.md"], "devices": ["devices.md"],
-            "stages": ["stages.md"]}.get(topic)
+            "stages": ["stages.md"], "schematic": ["schematic.md"]}.get(topic)
     if not cand:
-        return (f"没有 topic={topic!r}。可选：workflow、netlist、metrics、goals、spectre、analysis、formulas、devices、stages。")
+        return (f"没有 topic={topic!r}。可选：workflow、netlist、metrics、goals、spectre、analysis、formulas、devices、stages、schematic。")
     for fn in cand:
         p = base / fn
         if p.is_file():
@@ -231,7 +231,7 @@ try:
     def cmos_panel(out_dir: str = "", source: str = "latest", title: str = "") -> str:
         """生成智能展示面板（自包含 HTML：电路图、器件表、波特图、零极点、阶跃、噪声、扫描、迭代轨迹）。
         out_dir 是面板文件要放到的目录（内嵌显示时用会话的 visualizations 目录）；source 取 latest / analysis /
-        optimize / sweep / sensitivity / spectre，或某个结果 json 的路径。返回文件路径和引用方式。"""
+        optimize / sweep / sensitivity / spectre，或某个结果 json 的路径。返回文件路径、引用方式及电路图布线验收结果。"""
         r = PANEL.build(out_dir or api.out_dir(), source=source, title=title)
         return r["text"]
 except ImportError:                                              # 面板模块还没装上就不注册这个工具
