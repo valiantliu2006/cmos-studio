@@ -17,15 +17,15 @@ CMOS 电路智能设计与调参工具流（ZCode 插件）。在聊天里用自
 
 > 用 cmos-studio 分析 examples/two_stage_miller.sp，把相位裕度调到 65° 以上、增益不低于 60 dB，尾电流固定 100 µA，最后用 Spectre 复核并生成面板。
 
-预期：助手依次调用 `cmos_status`、`cmos_describe`、`cmos_analyze`、`cmos_sensitivity`、`cmos_optimize`（后台）、`cmos_job`、`cmos_spectre`、`cmos_panel`，并给出调参前后的指标、器件工作点、Spectre 对照表与面板文件。
+预期：助手依次调用 `cmos_status`、`cmos_describe`、`cmos_analyze`、`cmos_sensitivity`、`cmos_tune_start`（实时后台）、`cmos_tune_control`、`cmos_spectre`、`cmos_panel`，并给出调参前后的指标、器件工作点、Spectre 对照表与面板文件。
 
 ## 工具
 
-`cmos_status` `cmos_help` `cmos_describe` `cmos_analyze` `cmos_sweep` `cmos_sweep2` `cmos_sensitivity` `cmos_optimize` `cmos_loop_reset` `cmos_iterate` `cmos_loop_server` `cmos_spectre` `cmos_calibrate` `cmos_job` `cmos_jobs` `cmos_vm` `cmos_gui_control` `cmos_gui_observe` `cmos_gui_input` `cmos_panel`
+`cmos_status` `cmos_help` `cmos_describe` `cmos_analyze` `cmos_sweep` `cmos_sweep2` `cmos_sensitivity` `cmos_optimize` `cmos_loop_reset` `cmos_iterate` `cmos_loop_server` `cmos_spectre` `cmos_calibrate` `cmos_job` `cmos_jobs` `cmos_vm` `cmos_gui_control` `cmos_gui_observe` `cmos_gui_input` `cmos_tune_start` `cmos_tune_control` `cmos_tune_edit` `cmos_panel`
 说明见 `skills/cmos-studio/references/workflow.md`（运行时 `cmos_help(topic)` 返回同一份文件）。亮点：
 
 - **步进设计循环**：`cmos_loop_reset` + 反复 `cmos_iterate`——助手逐步“设数值 → 测试 → 看指标 → 改数值”，每步给出建议与理由，采纳/否决由助手（或用户）决定；
-- **迭代浮窗**：`cmos_loop_server` 起 localhost 服务，浏览器打开 loop.html 实时显示目标轨迹、当前数值与每步建议；
+- **旧版步进迭代浮窗**：`cmos_loop_server` 起 localhost 服务，浏览器打开 loop.html 实时显示目标轨迹、当前数值与每步建议；
 - **虚拟机画面**：`cmos_vm(action="screenshot")` 把 VM 桌面截屏拉回本地供助手查看，`exec` / `ocean` 命令级操作 Cadence，`view` 生成自动刷新的 vmview.html。
 
 ## 目录
@@ -81,3 +81,9 @@ python -m cmoslab.api analyze examples/two_stage_miller.sp
 > 打开 Virtuoso 的实时界面，自动检查当前电路并按我的要求完成仿真。
 
 助手调用 `cmos_gui_control(action="start")`，在 ZCode 内置浏览器打开本地实时画面；随后用 `cmos_gui_observe` 获取真实 PNG，按新 frame_id 调用 `cmos_gui_input`，观察、操作、核对循环。支持鼠标点击/双击/拖动/滚动/组合键/文本。预览只读，输入只经 MCP；监听仅 127.0.0.1，停止预览不关闭虚拟机。VMware Linux 客户机需要已登录 X11 和 xdotool + ImageMagick；详见 `cmos_help(topic="virtuoso-gui")`。轮询画面受 vmrun 延迟限制，并非视频流。实际安装后的 ZCode、VMware、Cadence 联调尚需在本机完成。
+
+## 实时调参工作台（0.4.0）
+
+市场名称 **cmos-studio-market**，插件 **CMOS Studio**。完整市场包解压后，选择包含 marketplace.json 的目录添加为个人市场，安装 0.4.0；无需另外安装 Virtuoso 子插件。安装 Python 依赖：`python -m pip install numpy scipy mcp`。在插件配置填写同一个 Python。
+
+聊天发出“自动调参并实时显示工作台，尾电流固定 100 µA，相位裕度 60–85°”，或使用 `/tune`。助手调用 `cmos_tune_start` 并打开 URL。实际求解器每个安全迭代阶段产生事件，工作台每秒更新独立指标轴、参数当前值与最优值、阶段和成本。可直接编辑目标类型、数值、区间、权重、参数范围及固定值。聊天中的修改通过同一版本化接口生效。运行中修改会在安全边界停止旧版本并从新起始值重跑；状态返回当前版本的独立结果路径。工作台和 Virtuoso 预览可同时在本地浏览器显示。详见 `cmos_help(topic="tuning")`。

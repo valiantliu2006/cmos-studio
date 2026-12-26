@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="zh-CN" data-zcode-design>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>实时调参工作台 · CMOS Studio</title>
+<style>
+:root{color-scheme:light dark;--bg:#f4f6f9;--card:#fff;--fg:#172333;--muted:#637185;--border:#dbe1e9;--accent:#196bd8;--green:#137a50;--warn:#ae4d21;--band:#d7eede;--grid:#e5ebf1;--shadow:0 1px 2px #12243a0a}
+@media(prefers-color-scheme:dark){:root{--bg:#15191f;--card:#20262e;--fg:#e5ebf2;--muted:#a3afbf;--border:#38424e;--accent:#7bb6ff;--green:#7bdbad;--warn:#f4a785;--band:#243b32;--grid:#34404b}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,"Microsoft YaHei",sans-serif}
+header{position:sticky;top:0;background:var(--card);border-bottom:1px solid var(--border);z-index:5;padding:12px 20px;display:flex;align-items:center;gap:10px;flex-wrap:wrap}h1{font-size:19px;line-height:1.25;margin:0;font-weight:680}h2{font-size:15px;margin:0 0 10px}h3{font-size:13px;margin:0}small,.muted{color:var(--muted)}main{max-width:1500px;margin:auto;padding:18px;display:grid;gap:16px}
+.grow{flex:1}.pill{background:var(--bg);border:1px solid var(--border);border-radius:5px;padding:3px 8px;font-size:12px;white-space:nowrap}.ok{color:var(--green)}.bad{color:var(--warn)}
+button,select,input{font:inherit;color:var(--fg);background:var(--card);border:1px solid var(--border);border-radius:6px;padding:6px 8px;min-height:32px}button{cursor:pointer}button.primary{background:#196bd8;border-color:#196bd8;color:white;font-weight:600}button:disabled{opacity:.45;cursor:not-allowed}input[type=checkbox]{min-height:0;width:16px;height:16px;accent-color:var(--accent)}
+.card{background:var(--card);border:1px solid var(--border);border-radius:8px;padding:14px;box-shadow:var(--shadow);min-width:0}.head{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px}.head h2{margin:0}
+.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px}.metric{padding:12px}.metric .big{font-size:24px;font-weight:650;font-variant-numeric:tabular-nums;letter-spacing:-.03em}.metric .line{display:flex;align-items:baseline;gap:6px;justify-content:space-between}.chart{width:100%;height:118px;display:block}.chart text{fill:var(--muted);font-size:10px;font-family:system-ui,sans-serif}.graph-grid{stroke:var(--grid);stroke-width:1}.graph-axis{stroke:var(--border)}.graph-line{stroke:var(--accent);fill:none;stroke-width:2}.graph-dot{fill:var(--accent)}.graph-scan{fill:var(--muted);opacity:.55}.graph-ref{stroke:var(--green);stroke-width:1.2;stroke-dasharray:4 3}.graph-band{fill:var(--band)}.graph-fail{fill:var(--warn)}
+.steps{display:grid;grid-template-columns:repeat(5,minmax(100px,1fr));gap:6px;overflow:auto}.stage{padding:9px;border:1px solid var(--border);border-radius:6px;color:var(--muted);font-size:12px}.stage.active{background:var(--bg);border-color:var(--accent);color:var(--accent);font-weight:650}.stage.done{color:var(--green)}.summary{display:flex;gap:18px;flex-wrap:wrap;margin-top:12px;font-variant-numeric:tabular-nums}.summary b{font-weight:640}
+.two{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);gap:12px}@media(max-width:850px){.two{grid-template-columns:1fr}.steps{grid-template-columns:repeat(5,minmax(96px,1fr))}}
+.scroll{overflow:auto;max-width:100%}table{width:100%;border-collapse:collapse;font-size:12px;font-variant-numeric:tabular-nums;white-space:nowrap}th,td{padding:7px 7px;text-align:left;border-bottom:1px solid var(--grid)}th{color:var(--muted);font-weight:550}td.num{text-align:right}th.num{text-align:right}td input{width:100px;font-size:12px}td input.metric-name{width:135px}td input[type=checkbox]{width:16px}td select{max-width:115px;font-size:12px}.fixed{color:var(--muted)}.disabled{opacity:.55}
+.paramplot{height:208px}.timeline{max-height:340px;overflow:auto}.timeline td{vertical-align:top;white-space:normal}.timeline td:first-child{white-space:nowrap}.timeline td:last-child{max-width:460px;overflow-wrap:anywhere}
+#message{font-size:12px;overflow-wrap:anywhere}#dirty{font-size:12px}#result{font-size:12px;overflow-wrap:anywhere}#empty{padding:24px;color:var(--muted);text-align:center}
+.legend{display:flex;gap:12px;flex-wrap:wrap;font-size:11px;color:var(--muted)}.legend span:before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px;background:var(--accent)}.legend .scan:before{background:var(--muted)}.legend .ref:before{background:var(--green)}
+</style></head>
+<body>
+<header><div><h1>实时调参工作台</h1><small id="meta">等待会话…</small></div><div class="grow"></div><span class="pill" id="status" role="status">连接中</span><button id="run">运行</button><button id="pause">暂停</button></header>
+<main>
+<section class="card"><div class="head"><h2>内部迭代过程</h2><span id="phase" class="pill"></span><span class="grow"></span><span id="rev" class="muted"></span></div>
+<div id="stages" class="steps"></div><div class="summary" id="summary"></div><div id="result" class="muted"></div></section>
+<section><div class="head"><h2>关注指标</h2><span class="muted">各指标独立坐标轴 · 当前配置版本</span></div><div class="metrics" id="metrics"></div></section>
+<div class="two">
+<section class="card"><div class="head"><h2>参数迭代</h2><span class="grow"></span><select id="param"></select></div><div id="paramchart"></div><div class="legend"><span class="scan">粗扫描候选点</span><span>已接受 LM 点</span><span class="ref">变量范围／固定值</span></div>
+<div class="scroll"><table id="current"><thead><tr><th>参数</th><th class="num">设定</th><th class="num">最近测点</th><th class="num">可行最优</th><th>约束</th></tr></thead><tbody></tbody></table></div></section>
+<section class="card"><div class="head"><h2>最近迭代</h2><span id="total" class="muted"></span></div><div class="timeline"><table id="events"><thead><tr><th>步骤</th><th>阶段</th><th>目标函数 F</th><th>处理结果</th></tr></thead><tbody></tbody></table></div><h3 style="margin-top:12px">配置修改记录</h3><div id="edits" class="muted"></div></section>
+</div>
+<section class="card" id="editing"><div class="head"><h2>目标与参数设置</h2><span class="grow"></span><span id="dirty" class="muted"></span><button id="reload">读取最新配置</button><button class="primary" id="save">应用修改</button></div>
+<p class="muted" id="message">目标和范围以指标名称／参数单位输入。运行中保存后，旧计算在安全边界结束并使用新配置重新开始。</p>
+<h3>目标指标</h3><div class="scroll"><table id="goals"><thead><tr><th>指标与单位</th><th>条件</th><th>目标 / 下限</th><th>上限</th><th>权重</th><th></th></tr></thead><tbody></tbody></table></div><button id="addGoal" style="margin-top:8px">添加目标</button>
+<h3 style="margin-top:18px">设计参数</h3><div class="scroll"><table id="params"><thead><tr><th>参数</th><th>单位</th><th>起始 / 固定值</th><th>下限</th><th>上限</th><th>固定</th><th>坐标</th></tr></thead><tbody></tbody></table></div>
+</section></main>
+<script>
+'use strict';
+const $=id=>document.getElementById(id), el=(tag,txt,cls)=>{const e=document.createElement(tag);if(txt!==undefined)e.textContent=txt;if(cls)e.className=cls;return e;};
+const phases=[['baseline','标称点分析'],['scan','粗扫描 / 偏置自愈'],['seed','筛选起点'],['lm','LM 迭代'],['verify','最终完整分析']];
+const names={baseline:'标称点',scan:'粗扫描',seed:'起点选择',lm:'LM 迭代',rejected:'试探拒绝',verify:'完整核验',final:'最终结果',ready:'准备',restart:'应用新配置',paused:'暂停',error:'错误'};
+let state=null,editRev=null,editConfig=null,dirty=false,selected='',saving=false;
+const nfmt=v=>v==null||!Number.isFinite(v)?'—':v===0?'0':Math.abs(v)<.001||Math.abs(v)>=1e5?v.toExponential(3):Number(v.toPrecision(6)).toString();
+const valfmt=v=>v==null?'':String(v);
+const goalText=g=>g.op==='range'?'['+nfmt(g.lo)+', '+nfmt(g.hi)+']':({min:'≥ ',max:'≤ ',target:'= '}[g.op]||'')+nfmt(g.value);
+function passed(v,g){return v!=null&&Number.isFinite(v)&&(g.op==='range'?v>=g.lo&&v<=g.hi:g.op==='min'?v>=g.value:g.op==='max'?v<=g.value:Math.abs(v-g.value)<=1e-9*Math.max(Math.abs(g.value),1e-12)+1e-12)}
+function svg(tag,attrs={},text){const e=document.createElementNS('http://www.w3.org/2000/svg',tag);for(const [k,v] of Object.entries(attrs))e.setAttribute(k,v);if(text!==undefined)e.textContent=text;return e;}
+function graph(events,get,refs=[],band=null,large=false,aria='迭代轨迹'){
+ const W=large?560:300,H=large?206:118,L=large?66:54,R=12,T=10,B=24,pw=W-L-R,ph=H-T-B;
+ const pts=events.map(e=>({e,v:get(e)})).filter(p=>Number.isFinite(p.v));
+ const vals=[...pts.map(p=>p.v),...refs.filter(Number.isFinite)];let lo=vals.length?Math.min(...vals):0,hi=vals.length?Math.max(...vals):1;
+ const diff=hi-lo||Math.max(Math.abs(hi)*.1,1e-12);lo-=diff*.12;hi+=diff*.12;
+ let xmin=events.length?events[0].seq:0,xmax=events.length?events.at(-1).seq:1;if(xmax===xmin)xmax++;
+ const X=i=>L+(i-xmin)/(xmax-xmin)*pw,Y=v=>T+(hi-v)/(hi-lo)*ph;
+ const root=svg('svg',{viewBox:'0 0 '+W+' '+H,class:'chart'+(large?' paramplot':''),role:'img','aria-label':aria});
+ if(band){const a=Math.max(lo,band[0]),b=Math.min(hi,band[1]);if(a<=b)root.append(svg('rect',{x:L,y:Y(b),width:pw,height:Math.max(1,Y(a)-Y(b)),class:'graph-band'}));}
+ for(let i=0;i<4;i++){const v=hi-(hi-lo)*i/3,y=Y(v);root.append(svg('line',{x1:L,y1:y,x2:L+pw,y2:y,class:'graph-grid'}),svg('text',{x:L-4,y:y+3,'text-anchor':'end'},nfmt(v))); }
+ for(const v of refs)if(Number.isFinite(v))root.append(svg('line',{x1:L,y1:Y(v),x2:L+pw,y2:Y(v),class:'graph-ref'}));
+ const groups=new Map();
+ for(const p of pts){const e=p.e;if(e.stage==='lm'||e.stage==='final'){const key=e.stage==='final'?'final':e.seed??0;if(!groups.has(key))groups.set(key,[]);groups.get(key).push(p);}
+ const c=svg('circle',{cx:X(e.seq),cy:Y(p.v),r:e.stage==='scan'?1.8:2.6,class:e.ok===false||e.feasible===false?'graph-fail':e.stage==='scan'?'graph-scan':'graph-dot'});c.append(svg('title',{},'#'+e.seq+' '+nfmt(p.v)+' · '+(names[e.stage]||e.stage)));root.append(c);}
+ for(const ps of groups.values())if(ps.length>1)root.append(svg('polyline',{points:ps.map(p=>X(p.e.seq)+','+Y(p.v)).join(' '),class:'graph-line'}));
+ root.append(svg('line',{x1:L,y1:T+ph,x2:L+pw,y2:T+ph,class:'graph-axis'}),svg('text',{x:L,y:H-5},'#'+xmin),svg('text',{x:L+pw,y:H-5,'text-anchor':'end'},'#'+xmax));
+ if(!pts.length)root.append(svg('text',{x:L+pw/2,y:T+ph/2,'text-anchor':'middle'},'等待测量'));
+ return root;
+}
+function tbody(id){return $(id).querySelector('tbody')}
+function row(parent,vs){const tr=el('tr');for(const v of vs){const td=el('td');if(v instanceof Node)td.append(v);else td.textContent=v;tr.append(td)}parent.append(tr);return tr;}
+function render(s){
+ state=s;$('meta').textContent=[s.title,s.process,s.source].filter(Boolean).join(' · ');
+ $('status').textContent=({running:'运行中',restarting:'正在应用新配置',finished:'运行完成',paused:'暂停',error:'错误'})[s.status]||s.status;
+ $('status').className='pill '+(s.status==='error'?'bad':s.running?'ok':'');
+ $('run').disabled=s.running;$('pause').disabled=!s.running;
+ $('rev').textContent='配置 r'+s.revision;$('phase').textContent=names[s.phase]||s.phase;
+ const order=['baseline','scan','seed','lm','verify'];let idx=order.indexOf(s.phase);if(s.phase==='rejected')idx=3;if(s.phase==='final')idx=5;
+ $('stages').replaceChildren(...phases.map(([k,label],i)=>el('div',label,'stage '+(i===idx?'active':i<idx?'done':''))));
+ const ev=s.events.filter(e=>e.revision===s.revision);const latest=s.latest||{},best=s.best||{},scan=ev.filter(e=>e.stage==='scan');
+ $('summary').replaceChildren(...[['扫描点',scan.length?scan.at(-1).completed+' / '+scan.at(-1).total:0],['可行扫描',scan.length?scan.at(-1).feasible_count:0],['当前 F',nfmt(latest.F)],['可行最优 F',nfmt(best.F)],['事件总数',s.event_count]].map(([k,v])=>{const x=el('div',k+' ');x.append(el('b',String(v)));return x;}));
+ $('result').textContent=s.error?'错误：'+s.error:s.result?'结果文件：'+s.result:'';
+ const metrics=$('metrics');metrics.replaceChildren();
+ for(const [k,g] of Object.entries(s.config.goals)){
+ const v=latest.metrics?.[k],b=best.metrics?.[k],ok=latest.goal_status?.[k]??passed(v,g);const c=el('article',undefined,'card metric');
+ c.append(el('h3',k+(s.metric_units?.[k]?' · '+s.metric_units[k]:'')));const l=el('div',undefined,'line');l.append(el('span',nfmt(v),'big'),el('span',v==null?'待测':ok?'达标':'未达标',ok?'ok':v==null?'muted':'bad'));c.append(l);
+ c.append(el('div','目标 '+goalText(g)+' · 可行最优 '+nfmt(b),'muted'));
+ const refs=g.op==='range'?[g.lo,g.hi]:[g.value],band=g.op==='range'?[g.lo,g.hi]:g.op==='min'?[g.value,Infinity]:g.op==='max'?[-Infinity,g.value]:null;
+ c.append(graph(ev,e=>e.metrics?.[k],refs,band,false,k+' 指标轨迹'));metrics.append(c);
+ }
+ const ps=s.config.parameters;const keys=Object.keys(ps);if(!keys.includes(selected))selected=keys[0]||'';
+ if(Array.from($('param').options).map(o=>o.value).join('|')!==keys.join('|')){
+ $('param').replaceChildren(...keys.map(k=>{const o=el('option',k);o.value=k;return o;}));}
+ $('param').value=selected;renderParam();
+ const t=tbody('current');t.replaceChildren();
+ for(const [k,p] of Object.entries(ps)){const l=latest.values?.[k],b=best.values?.[k];row(t,[k+(p.unit?' ('+p.unit+')':''),nfmt(p.value),nfmt(l),nfmt(b),p.locked?'固定 '+nfmt(p.value):nfmt(p.lo)+' – '+nfmt(p.hi)]);}
+ const hist=tbody('events');hist.replaceChildren();
+ for(const e of ev.slice(-35).reverse()){let note=e.note||e.reason||e.message||'';if(e.repaired)note+=' · 偏置自愈 '+e.repaired;if(e.stage==='scan')note=(e.feasible?'可行':'不可行')+' '+note;row(hist,['#'+e.seq,names[e.stage]||e.stage,nfmt(e.F),note||'—']);}
+ $('total').textContent=ev.length+' 条（当前版本）';
+ $('edits').replaceChildren(...s.edits.slice(-5).reverse().map(e=>el('div','r'+e.revision+' '+e.actor+' · '+[...e.goals,...e.parameters].join(', '))));
+ if(!dirty&&editRev!==s.revision)loadEdit(s);
+ if(dirty&&editRev!==s.revision)$('dirty').textContent='配置已被另一方修改；保存会检查版本';
+}
+function renderParam(){if(!state||!selected)return;const p=state.config.parameters[selected],ev=state.events.filter(e=>e.revision===state.revision);$('paramchart').replaceChildren(graph(ev,e=>e.values?.[selected],p.locked?[p.value]:[p.lo,p.hi],p.locked?null:[p.lo,p.hi],true,selected+' 参数轨迹'));}
+$('param').onchange=()=>{selected=$('param').value;renderParam()};
+function mark(){dirty=true;$('dirty').textContent='有未保存的修改'}
+function input(v,cls){const i=el('input',undefined,cls);i.value=valfmt(v);i.oninput=mark;return i;}
+function goalRow(k,g){const name=input(k,'metric-name'),op=el('select');for(const [v,label] of [['min','≥ 下限'],['max','≤ 上限'],['target','= 精确'],['range','区间']]){const o=el('option',label);o.value=v;op.append(o)}op.value=g.op;
+ const a=input(g.op==='range'?g.lo:g.value),b=input(g.hi),w=input(g.weight),del=el('button','移除');b.disabled=g.op!=='range';op.onchange=()=>{b.disabled=op.value!=='range';mark()};del.onclick=()=>{tr.remove();mark()};
+ const tr=row(tbody('goals'),[name,op,a,b,w,del]);tr.controls={name,op,a,b,w};return tr;}
+function loadEdit(s){editRev=s.revision;editConfig=structuredClone(s.config);dirty=false;$('dirty').textContent='正在编辑 r'+editRev;
+ tbody('goals').replaceChildren();for(const [k,g] of Object.entries(s.config.goals))goalRow(k,g);
+ tbody('params').replaceChildren();for(const [k,p] of Object.entries(s.config.parameters)){
+ const v=input(p.value),lo=input(p.lo),hi=input(p.hi),lock=el('input');lock.type='checkbox';lock.checked=p.locked;lock.onchange=mark;
+ lock.disabled=!p.tunable;lo.disabled=hi.disabled=!p.tunable;
+ const tr=row(tbody('params'),[k,p.unit||'—',v,lo,hi,lock,p.tunable?(p.log?'对数':'线性'):'非 tune']);tr.controls={k,v,lo,hi,lock,p};}
+}
+$('addGoal').onclick=()=>{goalRow('',{op:'min',value:0,weight:1});mark()};
+$('reload').onclick=()=>{if(state){loadEdit(state);$('message').textContent='已读取最新配置。'}};
+async function post(route,data){const r=await fetch(route,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});const out=await r.json();if(!r.ok)throw Error(out.error||'请求失败');return out;}
+$('save').onclick=async()=>{if(!editConfig||saving)return;saving=true;$('save').disabled=true;
+ try{
+ const goals={},parameters={},active=new Set();
+ for(const tr of tbody('goals').rows){const c=tr.controls,k=c.name.value.trim().toLowerCase();if(!k||active.has(k))throw Error('目标名称为空或重复');active.add(k);
+ const g={op:c.op.value,weight:c.w.value};if(g.op==='range'){g.lo=c.a.value;g.hi=c.b.value;}else g.value=c.a.value;goals[k]=g;}
+ for(const k of Object.keys(editConfig.goals))if(!active.has(k))goals[k]=null;
+ for(const tr of tbody('params').rows){const {k,v,lo,hi,lock,p}=tr.controls;const patch={};if(v.value!==valfmt(p.value))patch.value=v.value;if(p.tunable){if(lo.value!==valfmt(p.lo))patch.lo=lo.value;if(hi.value!==valfmt(p.hi))patch.hi=hi.value;if(lock.checked!==p.locked)patch.locked=lock.checked;}if(Object.keys(patch).length)parameters[k]=patch;}
+ const result=await post('edit',{revision:editRev,goals,parameters});dirty=false;loadEdit(result);$('message').textContent='已应用 r'+result.revision+'；运行中的旧版本将安全退出并自动重启。';
+ }catch(e){$('message').textContent=e.message;$('message').className='bad';}finally{saving=false;$('save').disabled=false;}};
+for(const action of ['run','pause'])$(action).onclick=async()=>{try{await post(action,{});}catch(e){$('message').textContent=e.message;}};
+async function poll(){try{const r=await fetch('state',{cache:'no-store'});if(!r.ok)throw Error('连接断开');const next=await r.json();if(!state||next.event_count!==state.event_count||next.revision!==state.revision||next.status!==state.status||next.phase!==state.phase||next.error!==state.error||next.result!==state.result)render(next);}
+catch(e){$('status').textContent='工作台未连接';$('status').className='pill bad';}finally{setTimeout(poll,1000);}}
+poll();
+</script></body></html>

@@ -12,7 +12,7 @@ import shutil
 
 ROOT = Path(__file__).resolve().parents[1]
 DIRS = (".zcode-plugin", "commands", "skills", "cmoslab", "server", "process", "examples", "tests")
-FILES = (".mcp.json", "README.md", "LICENSE")
+FILES = (".mcp.json", ".gitignore", "README.md", "LICENSE", "requirements.txt")
 
 
 def build_marketplace(destination, root=ROOT):
@@ -37,6 +37,13 @@ def build_marketplace(destination, root=ROOT):
     market["plugins"][0]["source"] = "./plugins/cmos-studio"
     (destination / "marketplace.json").write_text(
         json.dumps(market, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    (destination / "README.md").write_text(
+        "# CMOS Studio 个人插件市场\n\n"
+        "在 ZCode 插件市场添加本目录（根含 marketplace.json），安装 CMOS Studio。\n"
+        "用本机 Python 执行 python -m pip install -r plugins/cmos-studio/requirements.txt，"
+        "再将同一个解释器配置为 python_path。\n"
+        "详细配置、Virtuoso 实时显示与调参工作台使用见 plugins/cmos-studio/README.md。\n"
+        "安装包不包含 Cadence 软件、PDK 或本机凭据。\n", encoding="utf-8")
     manifest = json.loads((plugin / ".zcode-plugin/plugin.json").read_text(encoding="utf-8"))
     if manifest["version"] != market["plugins"][0]["version"]:
         raise ValueError("marketplace 和 plugin 版本号不一致")

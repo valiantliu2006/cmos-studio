@@ -377,7 +377,7 @@ def render(doc: dict, title: str = "", fragment: bool = False, root: str = "cml"
         g = goals.get(metric) if metric else None
         st = ""
         if g:
-            st = "达标" if g.get("ok") else "未达标，目标 " + M(metric, g.get("target"))
+            st = "达标" if g.get("ok") else "未达标，目标 " + MT.goal_text(metric, g)
         if nom and metric in nom and nom[metric] is not None:
             sub = (sub + " · " if sub else "") + "调参前 " + M(metric, nom[metric])
         K.append(f'<div class="kpi"><p class="l">{label}</p><p class="v">{value}</p>'

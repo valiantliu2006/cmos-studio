@@ -127,3 +127,7 @@
 | Spectre 与引擎差很多 | 对照表哪一组差最大 | 直流差 → 偏置不同（nodeset）；ac 差 → 模型（一级 vs BSIM4），换 `models` 理解差异来源 |
 | 后台任务查不到 | `cmos_jobs` | 服务重启时还在跑的任务会丢；结果跑完的都在 `out/cmoslab/jobs/` |
 | 虚拟机连不上 | `cmos_status` 的通道信息 | 原样告诉用户（vmrun 路径、是否开机、账号配置），不要重试超过一次 |
+
+## 实时调参（推荐）
+
+用户请求实时可视化或自动调参时走 `cmos_tune_start`、`cmos_tune_control`、`cmos_tune_edit`，不要仅使用旧迭代浮窗。完整说明见 [tuning.md](tuning.md)。

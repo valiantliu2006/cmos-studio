@@ -57,7 +57,7 @@ def _bounds(b):
 def cmos_help(topic: str = "workflow") -> str:
     """使用说明与公式速查。topic：workflow（工作流与各工具用法）/ netlist（网表语法）/ metrics（指标名与单位）/
     goals（目标与约束）/ spectre（Spectre 复核）/ analysis（电路分析方法）/ formulas（CMOS 参数与公式总结）/
-    devices（MOS 参数：W/L、Cox、Cgd、gm、gmb、ro …）/ stages（各类电路连接方式：五种管子角色、级联结构）/ schematic（电路图绘制与验收）/ virtuoso-gui（实时界面与聊天控制）。"""
+    devices（MOS 参数：W/L、Cox、Cgd、gm、gmb、ro …）/ stages（各类电路连接方式：五种管子角色、级联结构）/ schematic（电路图绘制与验收）/ virtuoso-gui（实时界面与聊天控制）/ tuning（实时调参与共享配置）。"""
     base = ROOT / "skills" / "cmos-studio" / "references"
     topic = (topic or "workflow").strip().lower()
     alias = {"流程": "workflow", "网表": "netlist", "指标": "metrics", "目标": "goals", "公式": "formulas", "参数": "devices",
@@ -65,9 +65,9 @@ def cmos_help(topic: str = "workflow") -> str:
     topic = alias.get(topic, topic)
     cand = {"workflow": ["workflow.md"], "netlist": ["netlist.md"], "metrics": ["metrics.md"], "goals": ["goals.md"],
             "spectre": ["spectre.md"], "analysis": ["analysis.md"], "formulas": ["formulas.md"], "devices": ["devices.md"],
-            "stages": ["stages.md"], "schematic": ["schematic.md"], "virtuoso-gui": ["virtuoso-gui.md"]}.get(topic)
+            "stages": ["stages.md"], "schematic": ["schematic.md"], "virtuoso-gui": ["virtuoso-gui.md"], "tuning": ["tuning.md"]}.get(topic)
     if not cand:
-        return (f"没有 topic={topic!r}。可选：workflow、netlist、metrics、goals、spectre、analysis、formulas、devices、stages、schematic、virtuoso-gui。")
+        return (f"没有 topic={topic!r}。可选：workflow、netlist、metrics、goals、spectre、analysis、formulas、devices、stages、schematic、virtuoso-gui、tuning。")
     for fn in cand:
         p = base / fn
         if p.is_file():
@@ -196,6 +196,49 @@ def cmos_iterate(path: str | None = None, text: str | None = None, goals: list[s
 def cmos_loop_server(action: str = "start") -> str:
     """浮窗服务：action=start 起 localhost 服务（返回 loop.html 的 URL，浏览器打开即实时浮窗，每 1 s 刷新）；stop 停止。"""
     return api.loop_server(action)["text"]
+
+
+# ---------------------------------------------------------------- 实时交互调参
+from cmoslab import tuning as TUNE
+import json as _json
+
+@mcp.tool()
+def cmos_tune_start(path: str | None = None, text: str | None = None, goals: dict | list[str] | None = None,
+                    values: dict | None = None, locked: list[str] | None = None, bounds: dict | None = None,
+                    process: str | None = None, run: bool = True, n_scan: int = 60,
+                    n_seeds: int = 2, max_iter: int = 20, time_budget: float = 120.0) -> str:
+    """创建实时调参工作台，返回本地 URL（在 ZCode 内置浏览器打开）和配置版本。
+    默认后台连续运行真实粗扫描/LM 优化。目标可为列表或结构化字典，
+    如 {"gain_db":{"op":"min","value":60},"pm_deg":{"op":"range","lo":60,"hi":80}}。
+    locked 固定参数；bounds 为下限上限；run=false 仅初始化，等待编辑。"""
+    try:
+        data = TUNE.start(path,text,goals,values,locked,bounds,process,run,
+                          n_scan=n_scan,n_seeds=n_seeds,max_iter=max_iter,time_budget=time_budget)
+        return "工作台 URL："+data["url"]+"\n用 ZCode 内置浏览器打开并保留实时预览。\n"+_json.dumps(data,ensure_ascii=False)
+    except Exception as ex:
+        return f"调参未启动：{ex}"
+
+
+@mcp.tool()
+def cmos_tune_edit(revision: int, goals: dict | None = None, parameters: dict | None = None) -> str:
+    """AI 与用户共用配置。先 cmos_tune_control(status) 取 revision，再原子修改。
+    goals：指标名 → {op:min/max/target,value,weight} 或 {op:range,lo,hi,weight}；null 删除。
+    parameters：参数名 → {value,lo,hi,locked} 的部分字段；锁定值、范围与目标均严格生效。
+    用户显式锁定/指定的值不擅自改变；运行中修改会在安全计算边界重启新版本。"""
+    try:
+        return _json.dumps(TUNE.current().edit(revision,goals,parameters,actor="AI"),ensure_ascii=False)
+    except Exception as ex:
+        return f"调参编辑未应用：{ex}"
+
+
+@mcp.tool()
+def cmos_tune_control(action: str = "status") -> str:
+    """查询/运行/暂停/停止当前工作台（status/run/pause/stop）。
+    status 返回最新测量、可行最优、目标、配置版本和结果 JSON 路径。暂停不是杀进程；等待当前分析安全退出。"""
+    try:
+        return _json.dumps(TUNE.control(action),ensure_ascii=False)
+    except Exception as ex:
+        return f"调参控制未完成：{ex}"
 
 
 # ---------------------------------------------------------------- 虚拟机查看与操作

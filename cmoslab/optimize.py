@@ -120,12 +120,20 @@ def _parse_goals(goals) -> dict:
             op = {">=": "min", ">": "min", "<=": "max", "<": "max", "=": "target", "==": "target"}.get(parts[0].lower(), parts[0].lower())
             val = float(parse_value(parts[1]))
         elif isinstance(g, dict):
-            op = {"min": "min", "max": "max", "target": "target", ">=": "min", "<=": "max", "=": "target"}.get(
+            op = {"min": "min", "max": "max", "target": "target", "range": "range", ">=": "min", "<=": "max", "=": "target"}.get(
                 str(g.get("op", "")).lower())
             if op is None:
-                raise ValueError(f"目标 {name!r} 的 op 只能是 min / max / target（或 >=、<=、=）")
-            val = g.get("value", g.get("target"))
+                raise ValueError(f"目标 {name!r} 的 op 只能是 min / max / target / range（或 >=、<=、=）")
             weight = float(g.get("weight", 1.0))
+            if not math.isfinite(weight) or weight <= 0:
+                raise ValueError("目标权重必须为有限正数")
+            if op == "range":
+                lo, hi = float(g["lo"]), float(g["hi"])
+                if not (math.isfinite(lo) and math.isfinite(hi) and lo <= hi):
+                    raise ValueError(f"目标 {name!r} 的区间无效")
+                out[name.lower()] = {"op": op, "lo": lo, "hi": hi, "value": lo/2 + hi/2, "weight": weight}
+                continue
+            val = g.get("value", g.get("target"))
         else:                                                    # {"gain_db": 60}
             op, val = None, float(g)
         name = name.lower()
@@ -133,14 +141,17 @@ def _parse_goals(goals) -> dict:
             stem = (MT.split_metric(name) or (name,))[0]
             lower = stem in _LOWER_STEMS
             op = "max" if lower else "min"
-        out[name] = {"op": op, "value": float(val), "weight": weight}
+        val = float(val)
+        if op not in ("min", "max", "target") or not math.isfinite(val):
+            raise ValueError(f"目标 {name!r} 的方向或数值无效")
+        out[name] = {"op": op, "value": val, "weight": weight}
     return out
 
 
 def build_problem(nl, process=None, *, goals=None, variables=None, bounds=None, constraints=None, base=None) -> Problem:
     process = nl.resolve_process(process)
     base = {k: float(v) for k, v in {**nl.params, **(base or {})}.items()}
-    g = {k.lower(): {"op": v["op"], "value": float(v["value"]), "weight": float(v.get("weight", 1.0))} for k, v in (nl.goals or {}).items()}
+    g = _parse_goals(nl.goals or {})
     g.update(_parse_goals(goals or {}))
     if not g:
         raise ValueError("没有目标：在网表里写 .goals … .end，或调用时给 goals（例如 {'pm_deg >= 60', 'gain_db >= 60'}）")
@@ -190,6 +201,8 @@ def build_problem(nl, process=None, *, goals=None, variables=None, bounds=None, 
 def _slack(name: str, v: float, g: dict) -> float:
     """目标的相对余量：超过要求多少（≥ 类为正表示富余，≤ 类为正表示还没到上限）。"""
     scale = 10.0 if name.endswith(("_db", "_deg", "_pct")) else max(abs(g["value"]), 1e-12)
+    if g["op"] == "range":
+        return min(v - g["lo"], g["hi"] - v) / scale
     if g["op"] == "min":
         return (v - g["value"]) / scale
     if g["op"] == "max":
@@ -215,11 +228,11 @@ def residual(pr: Problem, r: MT.Analysis):
     ws = float(cons.get("slack", 0.0))
     for name, g in pr.goals.items():
         v = MT.metric_in(m, name)
-        ok, x = MT.goal_residual(name, v, g["op"], g["value"])
+        ok, x = MT.goal_residual(name, v, g["op"], MT.goal_target(g))
         hard.append(g["weight"] * x)
         info[name] = (v, ok)
-        if ws > 0 and v is not None:
-            soft.append(ws * g["weight"] / (1.0 + 10.0 * max(_slack(name, v, g), 0.0)))
+        if ws > 0:
+            soft.append(ws * g["weight"] / (1.0 + 10.0 * max(_slack(name, v, g), 0.0)) if v is not None and math.isfinite(v) else ws * g["weight"])
     req = float(cons["margin_min_mv"])
     _, wm = MT.device_status(pr.ref, r.devices) if pr.ref else ("", (m.get("margin_min_mv") or 0.0) * 1e-3)
     marg = wm * 1e3 if math.isfinite(wm) else -1e3
@@ -331,9 +344,14 @@ class OptResult:
 
 
 # ---------------------------------------------------------------- 主流程
+class OptimizationCancelled(RuntimeError):
+    """A live session changed settings at a safe checkpoint."""
+
+
 def optimize(nl, *, goals=None, variables=None, bounds=None, constraints=None, n_scan: int = 300, n_seeds: int = 3,
              min_sep: float = 0.35, max_iter: int = 40, h: float = 0.02, tol: float = 2e-3, process=None, seed: int = 0,
-             base=None, time_budget: float = 180.0, on_progress=None, final_full: bool = True, repair: bool = True) -> OptResult:
+             base=None, time_budget: float = 180.0, on_progress=None, final_full: bool = True, repair: bool = True,
+             on_event=None, should_cancel=None) -> OptResult:
     """粗扫描 + LM 迭代。``on_progress(阶段, 已完成, 总数, 说明)`` 用来回报进度。"""
     t0 = time.time()
     pr = build_problem(nl, process, goals=goals, variables=variables, bounds=bounds, constraints=constraints, base=base)
@@ -347,7 +365,20 @@ def optimize(nl, *, goals=None, variables=None, bounds=None, constraints=None, n
               swing=bool(stems & {"swing", "vout_lo", "vout_hi", "icmr_lo", "icmr_hi"}))
     trace_metrics = list(pr.goals) + ["margin_min_mv"]
 
+    def check_cancel():
+        if should_cancel and should_cancel():
+            raise OptimizationCancelled("设置已修改或用户暂停")
+
+    def event(stage, point):
+        if on_event:
+            on_event(stage, point)
+
+    def measure(r, u, F):
+        return {"values": pr.values(u, full=True), "F": float(F), "ok": bool(r.ok),
+                "metrics": {k: MT.metric_in(r.metrics, k) if r.ok else None for k in trace_metrics}}
+
     def evaluate(u):
+        check_cancel()
         r = MT.analyze(nl, pr.values(u, full=True), pr.process, **kw)
         return r, residual(pr, r)[0]
 
@@ -359,10 +390,11 @@ def optimize(nl, *, goals=None, variables=None, bounds=None, constraints=None, n
     u_nom = pr.u(pr.base)
     r_nom, res_nom = evaluate(u_nom)
     pr.ref = {d["name"].lower(): d["id"] for d in r_nom.devices if d["id"] > 1e-9}
+    event("baseline", {**measure(r_nom, u_nom, 0.5 * float(res_nom @ res_nom)), "feasible": not infeasible_reason(r_nom, pr.ref), "note": "标称点分析"})
 
     # ---- 1. 粗扫描（+ 偏置自愈）
     pts_u = np.vstack([latin_hypercube(max(int(n_scan), 1), n, rng), u_nom[None, :]])
-    scan, n_rep, stop_scan = [], 0, len(pts_u)
+    scan, n_rep, stop_scan, n_feasible = [], 0, len(pts_u), 0
     deadline = t0 + time_budget * 0.5
     for i, u in enumerate(pts_u):
         if time.time() > deadline:
@@ -389,6 +421,8 @@ def optimize(nl, *, goals=None, variables=None, bounds=None, constraints=None, n
                      "reason": reason, "repaired": repaired, "message": r.message,
                      "metrics": {k: (float(v) if r.ok and (v := MT.metric_in(r.metrics, k)) is not None else None)
                                  for k in trace_metrics}})
+        n_feasible += int(not reason)
+        event("scan", {**scan[-1], "values": pr.values(u, full=True), "completed": i + 1, "total": len(pts_u), "feasible_count": n_feasible})
         if i % 25 == 0 or i == len(pts_u) - 1:
             on("粗扫描", i + 1, len(pts_u), f"{sum(p['feasible'] for p in scan)} 点可行")
     feas = [p for p in scan if p["feasible"]]
@@ -425,7 +459,9 @@ def optimize(nl, *, goals=None, variables=None, bounds=None, constraints=None, n
         if time.time() - t0 > time_budget:
             messages.append(f"到达时间预算（{time_budget:.0f} s），第 {si + 1} 个起点没有跑")
             break
-        u_fin, F_fin, trace = _lm(evaluate, pr, np.array(sd["u"]), max_iter, h, tol, t0 + time_budget)
+        event("seed", {"seed": si, "total": len(seeds), "note": f"选择起点 {si + 1}"})
+        u_fin, F_fin, trace = _lm(evaluate, pr, np.array(sd["u"]), max_iter, h, tol, t0 + time_budget,
+                                  on_event=lambda stage, point: event(stage, {**point, "seed": si}))
         for t in trace:
             t["seed"] = si
         if best is None or F_fin < best[1]:
@@ -436,11 +472,14 @@ def optimize(nl, *, goals=None, variables=None, bounds=None, constraints=None, n
     u_best = best[0]
 
     # ---- 4. 完整分析与报告
+    check_cancel()
     vals = pr.values(u_best, full=True)
+    event("verify", {"note": "完整分析最终候选点"})
     if final_full:
         r_fin = MT.analyze(nl, vals, pr.process)
     else:
         r_fin = evaluate(u_best)[0]
+    check_cancel()
     res_fin, info = residual(pr, r_fin)
     r_fin.goals, r_fin.residual = MT._goals(r_fin.metrics, pr.goals, r_fin)   # 报告的目标表 = 网表目标 + 调用时给的目标
     hard = res_fin[:pr.n_hard]
@@ -448,7 +487,7 @@ def optimize(nl, *, goals=None, variables=None, bounds=None, constraints=None, n
     for name, g in pr.goals.items():
         v, ok = info.get(name, (None, False))
         if not ok:
-            unmet.append(f"{name} {MT._fmt(name, v)} {'>=' if g['op'] == 'min' else ('<=' if g['op'] == 'max' else '=')} {MT._fmt(name, g['value'])}")
+            unmet.append(f"{name} {MT._fmt(name, v)} {MT.goal_text(name, g)}")
     active = []
     for j, name in enumerate(pr.names):
         if u_best[j] <= 0.01:
@@ -482,7 +521,7 @@ def _bad_step(prev: MT.Analysis, new: MT.Analysis, cons: dict, ref: dict | None 
     return ""
 
 
-def _lm(evaluate, pr: Problem, u0: np.ndarray, max_iter: int, h: float, tol: float, deadline: float):
+def _lm(evaluate, pr: Problem, u0: np.ndarray, max_iter: int, h: float, tol: float, deadline: float, on_event=None):
     n = len(u0)
     u = np.clip(u0, 0.0, 1.0)
     r_a, res = evaluate(u)                       # r_a: 标称Analysis，res: 残差向量
@@ -495,6 +534,8 @@ def _lm(evaluate, pr: Problem, u0: np.ndarray, max_iter: int, h: float, tol: flo
                             for k in list(pr.goals) + ["margin_min_mv"]}}
 
     trace = [rec(0, F)]
+    if on_event:
+        on_event("lm", {**trace[0], "values": pr.values(u, full=True), "accepted": True, "ok": bool(r_a.ok), "feasible": not infeasible_reason(r_a, pr.ref)})
     for it in range(1, max_iter + 1):
         if time.time() > deadline:
             trace[-1]["note"] = "到达时间预算"
@@ -547,10 +588,14 @@ def _lm(evaluate, pr: Problem, u0: np.ndarray, max_iter: int, h: float, tol: flo
                 note = f"步子被拒（{bad or '目标函数上升'}）"
                 break
         if not accepted:
+            if on_event:
+                on_event("rejected", {**rec(it, F, note or "未接受试探步"), "values": pr.values(u, full=True), "accepted": False, "ok": bool(r_a.ok)})
             if note:
                 trace[-1]["note"] = (trace[-1]["note"] + "；" if trace[-1]["note"] else "") + note
             break
         trace.append(rec(it, F, note))
+        if on_event:
+            on_event("lm", {**trace[-1], "values": pr.values(u, full=True), "accepted": True, "ok": bool(r_a.ok), "feasible": not infeasible_reason(r_a, pr.ref)})
         if step_norm < tol or (trace[-2]["F"] - F) < 1e-6 * max(F, 1e-12):
             break
     return u, F, trace
