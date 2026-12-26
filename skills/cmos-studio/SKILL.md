@@ -1,7 +1,7 @@
 ---
 name: cmos-studio
 description: >-
-  用 CMOS Studio 工具流分析、扫描、调参与复核 CMOS 模拟电路（运放、差分对、共源/共栅/折叠共源共栅、电流镜、缓冲器、基准等）。当用户描述一个电路或给出网表，要求看参数（W/L、gm、ro、增益、极点、相位裕度、噪声、摆幅、功耗……）、解释大信号偏置与小信号如何互相影响、扫描某个变量、按指标迭代调参、用 Cadence Spectre 复核、或生成电路与曲线面板时使用。触发词：CMOS、运放、差分对、调参、相位裕度、增益、GBW、噪声、摆幅、Spectre、Cadence、网表。所有数值来自 cmos_* 工具，不由模型估算。
+  用 CMOS Studio 工具流分析、扫描、调参与复核 CMOS 模拟电路（运放、差分对、共源/共栅/折叠共源共栅、电流镜、缓冲器、基准等）。当用户描述一个电路或给出网表，要求看参数（W/L、gm、ro、增益、极点、相位裕度、噪声、摆幅、功耗……）、解释大信号偏置与小信号如何互相影响、扫描某个变量、按指标迭代调参、用 Cadence Spectre 复核、或生成电路与曲线面板、通过聊天观察/控制 Virtuoso GUI 时使用。触发词：CMOS、运放、差分对、调参、相位裕度、增益、GBW、噪声、摆幅、Spectre、Cadence、Virtuoso、实时界面、原理图、网表。所有数值来自 cmos_* 工具，不由模型估算。
 ---
 
 # CMOS Studio：聊天入口的 CMOS 设计与调参
@@ -12,7 +12,7 @@ description: >-
 ## 开工前
 
 1. 先调 `cmos_status` 确认环境（工艺卡、示例、虚拟机通道是否可用）。
-2. 需要查网表语法、指标名、公式时调 `cmos_help(topic)`：`workflow` `netlist` `metrics` `goals` `spectre` `analysis` `formulas` `devices` `stages` `schematic`。
+2. 需要查网表语法、指标名、公式时调 `cmos_help(topic)`：`workflow` `netlist` `metrics` `goals` `spectre` `analysis` `formulas` `devices` `stages` `schematic` `virtuoso-gui`。
    这些文件就在本技能的 `references/` 目录，也可以直接读。
 
 ## 标准流程
@@ -37,3 +37,7 @@ description: >-
 - **阻塞就报告**：直流不收敛、虚拟机连不上 → 把报错原文和已有结果给用户并给出下一步，不反复重试、不猜着改。
 
 - **电路图必须从解析后的网表生成。** 用 `cmos_panel(source=明确的结果)`，查看返回的宽版/窄版验收状态；异网交叉必须为 0，所有 D/G/S/B 及受控源端口必须保留。不允许通过模仿图形、删线、改变网络名来美化。局部不可无交叉布线时使用完全相同的网络标签；有警告则重新分析原网表而不是猜测。说明和回归测试见 `references/schematic.md`（`cmos_help(topic="schematic")`）。
+
+## Virtuoso 聊天操作
+
+用户请求打开、操作或实时显示 Virtuoso 时，读 `cmos_help(topic="virtuoso-gui")`，启动 `cmos_gui_control(action="start")`，用 ZCode 内置浏览器打开返回的 localhost URL（供用户实时观看；无法自动打开时给出 URL）。调用 `cmos_gui_observe` 获取真正的 MCP 图像与 frame_id；依图像执行 `cmos_gui_input`，每次只执行一个操作，观察新图再继续，直至任务完成或遇到阻塞。不可盲操；窗口/画面变化时重新观察。命令和网表可完成的任务，优先使用确定性的分析/OCEAN/Spectre 工具，再通过 GUI 核对。仅执行用户明确授权的任务；未授权的删除、覆盖已有设计、登录凭据和系统级修改必须询问。用户说停止则调用 `cmos_gui_control(action="stop")`，不关闭 VM。
