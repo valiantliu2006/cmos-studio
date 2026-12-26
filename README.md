@@ -21,7 +21,7 @@ CMOS 电路智能设计与调参工具流（ZCode 插件）。在聊天里用自
 
 ## 工具
 
-`cmos_status` `cmos_help` `cmos_describe` `cmos_analyze` `cmos_sweep` `cmos_sweep2` `cmos_sensitivity` `cmos_optimize` `cmos_loop_reset` `cmos_iterate` `cmos_loop_server` `cmos_spectre` `cmos_calibrate` `cmos_job` `cmos_jobs` `cmos_vm` `cmos_gui_control` `cmos_gui_observe` `cmos_gui_input` `cmos_tune_start` `cmos_tune_control` `cmos_tune_edit` `cmos_panel`
+`cmos_status` `cmos_help` `cmos_describe` `cmos_analyze` `cmos_sweep` `cmos_sweep2` `cmos_sensitivity` `cmos_optimize` `cmos_loop_reset` `cmos_iterate` `cmos_loop_server` `cmos_spectre` `cmos_calibrate` `cmos_job` `cmos_jobs` `cmos_vm` `cmos_gui_control` `cmos_gui_observe` `cmos_gui_input` `cmos_display` `cmos_tune_start` `cmos_tune_control` `cmos_tune_edit` `cmos_panel`
 说明见 `skills/cmos-studio/references/workflow.md`（运行时 `cmos_help(topic)` 返回同一份文件）。亮点：
 
 - **步进设计循环**：`cmos_loop_reset` + 反复 `cmos_iterate`——助手逐步“设数值 → 测试 → 看指标 → 改数值”，每步给出建议与理由，采纳/否决由助手（或用户）决定；
@@ -84,6 +84,12 @@ python -m cmoslab.api analyze examples/two_stage_miller.sp
 
 ## 实时调参工作台（0.4.0）
 
-市场名称 **cmos-studio-market**，插件 **CMOS Studio**。完整市场包解压后，选择包含 marketplace.json 的目录添加为个人市场，安装 0.4.0；无需另外安装 Virtuoso 子插件。安装 Python 依赖：`python -m pip install numpy scipy mcp`。在插件配置填写同一个 Python。
+市场名称 **cmos-studio-market**，插件 **CMOS Studio**。完整市场包解压后，选择包含 marketplace.json 的目录添加为个人市场，安装最新版本；无需另外安装 Virtuoso 子插件。安装 Python 依赖：`python -m pip install numpy scipy mcp`。在插件配置填写同一个 Python。
 
-聊天发出“自动调参并实时显示工作台，尾电流固定 100 µA，相位裕度 60–85°”，或使用 `/tune`。助手调用 `cmos_tune_start` 并打开 URL。实际求解器每个安全迭代阶段产生事件，工作台每秒更新独立指标轴、参数当前值与最优值、阶段和成本。可直接编辑目标类型、数值、区间、权重、参数范围及固定值。聊天中的修改通过同一版本化接口生效。运行中修改会在安全边界停止旧版本并从新起始值重跑；状态返回当前版本的独立结果路径。工作台和 Virtuoso 预览可同时在本地浏览器显示。详见 `cmos_help(topic="tuning")`。
+聊天发出“自动调参并实时显示工作台，尾电流固定 100 µA，相位裕度 60–85°”，或使用 `/tune`。助手调用 `cmos_tune_start` 并打开 URL。实际求解器每个安全迭代阶段产生事件，工作台每秒更新独立指标轴、参数当前值与最优值、阶段和成本。可直接编辑目标类型、数值、区间、权重、参数范围及固定值。聊天中的修改通过同一版本化接口生效。运行中修改会在安全边界停止旧版本并从新起始值重跑；状态返回当前版本的独立结果路径。工作台和 Virtuoso 预览可在统一显示窗口切换。详见 `cmos_help(topic="tuning")`。
+
+## 默认展开统一显示（0.6.1）
+
+在插件详情配置中启用“默认展开工作台”（默认已开）。确认 ZCode 官方 Browser Use 插件和设置 → 浏览器控制中的内置浏览器控制已开启，并新建任务。发送 `/workbench` 或“打开 CMOS Studio 工作台”，先显示空工作台，不启动虚拟机或计算。启动调参、Virtuoso 或生成报告时会要求助手通过 Browser Use 立即打开/复用同一标签，宿主自动展开右侧面板；标签内切换三种视图。直接 URL/报告文件仍保留。关闭默认展开可手动打开，不影响计算。
+
+ZCode 未公开安装/启用开关直接展开原生窗口的 API；实际展开发生在助手创建浏览器标签时。SessionStart 和 PostToolUse hook 是辅助上下文（Node 在 PATH 时可运行），不启动外部浏览器。详细行为和限制参见 `cmos_help(topic="display")`。

@@ -28,12 +28,13 @@ except ImportError as _ex:                                        # 缺依赖时
     sys.exit(1)
 
 from cmoslab import api  # noqa: E402
+from cmoslab import display as DISPLAY
 
 mcp = FastMCP(
     "cmos-studio",
     instructions=(
         "CMOS 电路设计与调参工具流：读网表、分析（直流→小信号→交流/零极点/环路/噪声/阶跃/摆幅）、扫描、灵敏度、"
-        "迭代调参，并可导出到虚拟机里的 Cadence Spectre 复核。先调用 cmos_help(topic='workflow') 看用法。"
+        "迭代调参，并可导出到虚拟机里的 Cadence Spectre 复核。先调用 cmos_help(topic='workflow') 看用法。启动实时工具或生成面板后，若返回 CMOS_DISPLAY_OPEN，立即用 ZCode Browser Use 打开或复用该工作台标签页（右侧面板自动展开），确认显示后再继续；勿只输出链接。"
     ),
 )
 
@@ -65,9 +66,9 @@ def cmos_help(topic: str = "workflow") -> str:
     topic = alias.get(topic, topic)
     cand = {"workflow": ["workflow.md"], "netlist": ["netlist.md"], "metrics": ["metrics.md"], "goals": ["goals.md"],
             "spectre": ["spectre.md"], "analysis": ["analysis.md"], "formulas": ["formulas.md"], "devices": ["devices.md"],
-            "stages": ["stages.md"], "schematic": ["schematic.md"], "virtuoso-gui": ["virtuoso-gui.md"], "tuning": ["tuning.md"]}.get(topic)
+            "stages": ["stages.md"], "schematic": ["schematic.md"], "virtuoso-gui": ["virtuoso-gui.md"], "tuning": ["tuning.md"], "display": ["display.md"]}.get(topic)
     if not cand:
-        return (f"没有 topic={topic!r}。可选：workflow、netlist、metrics、goals、spectre、analysis、formulas、devices、stages、schematic、virtuoso-gui、tuning。")
+        return (f"没有 topic={topic!r}。可选：workflow、netlist、metrics、goals、spectre、analysis、formulas、devices、stages、schematic、virtuoso-gui、tuning、display。")
     for fn in cand:
         p = base / fn
         if p.is_file():
@@ -198,6 +199,27 @@ def cmos_loop_server(action: str = "start") -> str:
     return api.loop_server(action)["text"]
 
 
+# ---------------------------------------------------------------- 工作台显示
+def _display_handoff(view):
+    try:
+        return DISPLAY.handoff(view)
+    except Exception:
+        return "\n统一窗口未能启动；现有任务/结果未受影响，请使用原直接 URL 或文件。\n"
+
+
+@mcp.tool()
+def cmos_display(action: str = "open", view: str = "auto") -> str:
+    """打开/查询/关闭统一显示窗口。open 仅启动本地空工作台或切到活跃画面，不开启虚拟机、不开始仿真。
+    view=auto/home/tuning/virtuoso/report；open 时请立即用 ZCode Browser Use 打开/复用返回的 URL。
+    close 只停止统一展示服务，不结束 Virtuoso 或调参。status 仅查看，不抢占窗口。"""
+    try:
+        if action == "open":
+            return DISPLAY.handoff(view, force=True)
+        return _json.dumps(DISPLAY.control(action, view), ensure_ascii=False)
+    except Exception as ex:
+        return f"工作台未完成：{ex}"
+
+
 # ---------------------------------------------------------------- 实时交互调参
 from cmoslab import tuning as TUNE
 import json as _json
@@ -214,7 +236,7 @@ def cmos_tune_start(path: str | None = None, text: str | None = None, goals: dic
     try:
         data = TUNE.start(path,text,goals,values,locked,bounds,process,run,
                           n_scan=n_scan,n_seeds=n_seeds,max_iter=max_iter,time_budget=time_budget)
-        return "工作台 URL："+data["url"]+"\n用 ZCode 内置浏览器打开并保留实时预览。\n"+_json.dumps(data,ensure_ascii=False)
+        return "直接调参 URL（备用）："+data["url"]+"\n"+_json.dumps(data,ensure_ascii=False)+_display_handoff("tuning")
     except Exception as ex:
         return f"调参未启动：{ex}"
 
@@ -261,7 +283,8 @@ def cmos_gui_control(action: str = "status", interval: float = 3.0) -> str:
     interval 为截图间隔（秒，2~30，实际刷新受 vmrun 延迟限制）。
     必须先登录已运行的普通用户 X11 桌面；本工具不自动开机、提权或安装依赖。"""
     try:
-        return VGUI.control(action, interval)
+        result = VGUI.control(action, interval)
+        return result + (_display_handoff("virtuoso") if action == "start" else "")
     except VGUI.GuiError as ex:
         return f"GUI 未完成：{ex}"
     except Exception:
@@ -321,6 +344,13 @@ try:
         out_dir 是面板文件要放到的目录（内嵌显示时用会话的 visualizations 目录）；source 取 latest / analysis /
         optimize / sweep / sensitivity / spectre，或某个结果 json 的路径。返回文件路径、引用方式及电路图布线验收结果。"""
         r = PANEL.build(out_dir or api.out_dir(), source=source, title=title)
+        if r["ok"]:
+            try:
+                # Exact generated page from successful PANEL.build, not user-supplied path.
+                DISPLAY.publish_report(Path(r["files"]["page"]).read_bytes())
+            except Exception:
+                return r["text"] + "\n统一报告预览未能启动；已生成报告仍可独立打开。"
+            return r["text"] + _display_handoff("report")
         return r["text"]
 except ImportError:                                              # 面板模块还没装上就不注册这个工具
     pass

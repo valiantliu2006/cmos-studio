@@ -1,0 +1,21 @@
+{
+  "description": "默认使用 Browser Use 展开 CMOS Studio 工作台；仅注入上下文，不直接操作桌面",
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "startup|resume",
+        "hooks": [
+          {"type":"process","command":"node","args":["${ZCODE_PLUGIN_ROOT}/hooks/display-context.mjs"],"timeoutMs":3000}
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher":"(^|__|:|/)(cmos_display|cmos_tune_start|cmos_gui_control|cmos_panel)$",
+        "hooks":[
+          {"type":"process","command":"node","args":["${ZCODE_PLUGIN_ROOT}/hooks/display-context.mjs"],"timeoutMs":3000}
+        ]
+      }
+    ]
+  }
+}

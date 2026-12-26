@@ -401,7 +401,7 @@ def control(action="status", interval=3.0):
                     s.backend.close()
                     raise GuiError(s._report(ex)) from None
                 _SESSION = s
-            return ("Virtuoso 本地 GUI 会话已启动。用 ZCode 内置浏览器打开下面 URL（只读实时画面），"
+            return ("Virtuoso 本地 GUI 会话已启动。下面为直接预览备用 URL（只读实时画面），"
                     "AI 使用 cmos_gui_observe / cmos_gui_input 操作。不要向公网分享此临时 URL。\n" + _SESSION.url)
         if action == "status":
             return json.dumps(_SESSION.status(), ensure_ascii=False) if _SESSION else "GUI 会话尚未启动"

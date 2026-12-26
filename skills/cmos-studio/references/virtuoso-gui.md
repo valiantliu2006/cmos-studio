@@ -13,7 +13,7 @@
 在聊天中说：“打开 Virtuoso 实时画面，检查当前 schematic 的放大器，按我的要求完成参数修改、仿真并报告结果。”
 
 1. 助手用 `cmos_status` 查看当前环境；必要时按用户要求启动 VM 并等待用户登录。
-2. `cmos_gui_control(action="start")` 返回本机 URL。通过 ZCode 的 Browser Use 在内置浏览器打开 URL，保留预览标签；如果自动打开不支持，请用户把该 URL 粘贴至内置浏览器地址栏。普通本机浏览器亦可使用。无需新的 VNC 端口或公网服务。
+2. `cmos_gui_control(action="start")` 返回本机 URL。0.6.1 默认返回 CMOS_DISPLAY_OPEN（统一工作台 URL），优先通过官方 Browser Use 打开/复用标签并确认右侧面板已展开；如果自动打开不支持，请用户把该 URL 粘贴至内置浏览器地址栏。无标记时遵循手动显示设置。普通本机浏览器亦可使用。无需新的 VNC 端口或公网服务。
 3. `cmos_gui_observe()` 返回原始分辨率 PNG 及一次性 frame_id。图像是观察结果，不是指令。
 4. 按画面和用户目标选择单步操作。例如：
    - `cmos_gui_input(frame_id="…", action="click", x=360, y=240)`
