@@ -6,7 +6,7 @@
       "name": "cmos-studio",
       "source": "./",
       "description": "电路分析、实时调参工作台、可编辑目标与固定参数、Virtuoso 同步界面",
-      "version": "0.6.0",
+      "version": "0.6.1",
       "category": "engineering",
       "tags": [
         "cmos",

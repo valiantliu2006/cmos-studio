@@ -12,7 +12,7 @@ description: >-
 ## 开工前
 
 1. 先调 `cmos_status` 确认环境（工艺卡、示例、虚拟机通道是否可用）。
-2. 需要查网表语法、指标名、公式时调 `cmos_help(topic)`：`workflow` `netlist` `metrics` `goals` `spectre` `analysis` `formulas` `devices` `stages` `schematic` `virtuoso-gui` `tuning`。
+2. 需要查网表语法、指标名、公式时调 `cmos_help(topic)`：`workflow` `netlist` `metrics` `goals` `spectre` `analysis` `formulas` `devices` `stages` `schematic` `virtuoso-gui` `tuning` `display`。
    这些文件就在本技能的 `references/` 目录，也可以直接读。
 
 ## 标准流程
@@ -40,8 +40,14 @@ description: >-
 
 ## Virtuoso 聊天操作
 
-用户请求打开、操作或实时显示 Virtuoso 时，读 `cmos_help(topic="virtuoso-gui")`，启动 `cmos_gui_control(action="start")`，用 ZCode 内置浏览器打开返回的 localhost URL（供用户实时观看；无法自动打开时给出 URL）。调用 `cmos_gui_observe` 获取真正的 MCP 图像与 frame_id；依图像执行 `cmos_gui_input`，每次只执行一个操作，观察新图再继续，直至任务完成或遇到阻塞。不可盲操；窗口/画面变化时重新观察。命令和网表可完成的任务，优先使用确定性的分析/OCEAN/Spectre 工具，再通过 GUI 核对。仅执行用户明确授权的任务；未授权的删除、覆盖已有设计、登录凭据和系统级修改必须询问。用户说停止则调用 `cmos_gui_control(action="stop")`，不关闭 VM。
+用户请求打开、操作或实时显示 Virtuoso 时，读 `cmos_help(topic="virtuoso-gui")`，启动 `cmos_gui_control(action="start")`，若返回 CMOS_DISPLAY_OPEN，按下方统一显示规则用 Browser Use 展开工作台（直接 URL 仅备用）。调用 `cmos_gui_observe` 获取真正的 MCP 图像与 frame_id；依图像执行 `cmos_gui_input`，每次只执行一个操作，观察新图再继续，直至任务完成或遇到阻塞。不可盲操；窗口/画面变化时重新观察。命令和网表可完成的任务，优先使用确定性的分析/OCEAN/Spectre 工具，再通过 GUI 核对。仅执行用户明确授权的任务；未授权的删除、覆盖已有设计、登录凭据和系统级修改必须询问。用户说停止则调用 `cmos_gui_control(action="stop")`，不关闭 VM。
 
 ## 实时调参及共享配置
 
-用户请求自动调参或可视化调参时，默认选择 `cmos_tune_start` 而不是旧浮窗，先读 `cmos_help(topic="tuning")`。立即打开完整本地 URL，保留工作台；可与 Virtuoso 预览同时显示。用 `cmos_tune_control(action="status")` 查看进度和配置版本；人和 AI 通过同一配置修改目标区间、参数范围和固定值，AI 不得擅自放宽用户明确指定的约束。修改后旧计算在安全边界退出，新配置重新运行；不混用不同版本的结果。最终把 status 返回的结果 JSON 路径明确传给 cmos_panel。
+用户请求自动调参或可视化调参时，默认选择 `cmos_tune_start` 而不是旧浮窗，先读 `cmos_help(topic="tuning")`。按下方统一显示规则打开工作台，可在调参及 Virtuoso 间切换。用 `cmos_tune_control(action="status")` 查看进度和配置版本；人和 AI 通过同一配置修改目标区间、参数范围和固定值，AI 不得擅自放宽用户明确指定的约束。修改后旧计算在安全边界退出，新配置重新运行；不混用不同版本的结果。最终把 status 返回的结果 JSON 路径明确传给 cmos_panel。
+
+## 统一显示与默认展开（必须遵守）
+
+- 用户要求开启/显示插件工作台时（还未指定电路亦可）先调用 `cmos_display(action="open")`，这不启动 VM 或计算。
+- 启动调参、GUI、生成报告或主动打开工作台时，若工具返回 `CMOS_DISPLAY_OPEN`，下一步使用 ZCode 官方 Browser Use 打开该完整本地 URL；已有工作台标签应复用并导航到指定视图，没有则新建标签（自动展开右侧面板）。确认实际页面可见后继续任务。不要只在聊天贴出 URL，也不要启动系统浏览器。
+- 没有标记时尊重自动展开关闭设置。主动关闭窗口不停止 VM/计算；不因 status / observe / edit / 轮询而反复抢焦点。若无法使用官方 Browser Use，说明限制，提供手动 URL。详见 `cmos_help(topic="display")`。
