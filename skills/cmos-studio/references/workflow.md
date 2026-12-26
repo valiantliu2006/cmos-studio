@@ -28,6 +28,9 @@
 | `cmos_loop_reset` / `cmos_iterate` | **步进设计循环**：助手一步步来——每步“分析当前数值 → 判定目标 → 按灵敏度给下一组建议”。`apply=true` 采纳建议作为当前值；`values` 里也可以直接塞助手手改的数值。全部历史落盘，浮窗实时显示 | `goals` `values` `locked` `apply` `step` |
 | `cmos_loop_server` | 迭代浮窗的 localhost 服务；返回 loop.html 的 URL，浏览器打开即实时刷新（每 1 s） | `action`（start / stop） |
 | `cmos_vm` | 查看与操作虚拟机：`screenshot`（客户机截屏拉回，助手直接看图）、`exec`（跑 shell）、`ocean`（跑 OCEAN 脚本）、`status` / `start` / `view`（自动刷新的 vmview.html 浮窗） | `action` `command` |
+| `cmos_gui_control` | 启动/查询/停止只读实时预览（ZCode 内置浏览器 URL） | `action` `interval` |
+| `cmos_gui_observe` | 实际 MCP PNG + 一次性 frame_id | 无 |
+| `cmos_gui_input` | 输入单步鼠标/键盘操作并返回新图 | `frame_id` `action` 坐标/键值 |
 | `cmos_spectre` | 导出到 VMware 里的 Cadence Spectre 跑一遍，与引擎逐项对照 | `models`（auto / smic / level1）`analyses` `closed` `wait` |
 | `cmos_calibrate` | 用 PDK 单管数据拟合一级模型工艺卡（约 4 分钟，一般不用重跑） | `types` `jobs` |
 | `cmos_job` / `cmos_jobs` | 查后台任务 | `job_id` |
@@ -81,13 +84,13 @@
 `cmos_vm(action="screenshot")` 把 VM 桌面截屏拉回本地，助手直接看图（Virtuoso 开了什么、哪个窗口在跑），再决定下一步：
 - 命令级操作走 `cmos_vm(action="exec", command=…)` / `action="ocean"`（可靠，优先用）；
 - `cmos_vm(action="view")` 生成自动刷新的 vmview.html，用户浏览器里就是 VM 实时画面；
-- 鼠标键盘级的 GUI 操作不在 `cmos_vm` 里（需要时用宿主的 computer-use 插件对 VMware 窗口操作）。
+- 聊天驱动 GUI：`cmos_gui_control(action="start")` 开预览 URL；ZCode 内置浏览器同步显示；`cmos_gui_observe` 取真实图像与 frame_id，`cmos_gui_input` 单步操作并返回新图像，循环直到任务完成。详细条件和安全规则见 `cmos_help(topic="virtuoso-gui")`。
 
 ### 第 5 步：复核
 `cmos_spectre(path, values=调好的值, models="smic")`。看对照表里每组的最大相对误差（`spectre.md` 有各组的合理量级）。虚拟机问题不要反复重试。
 
 ### 第 6 步：展示
-`cmos_panel(source="optimize")`（或 `latest` / `analysis` / `sweep` / `spectre`）生成面板；把返回的文件路径和引用方式给用户。
+`cmos_panel(source="optimize")`（或 `latest` / `analysis` / `sweep` / `spectre`）生成面板；把返回的文件路径和引用方式给用户。检查返回的电路图验收：两种布局的异网交叉均为 0；若快照不完整，重新运行对应工具。不要借用其他分析的原理图。详见 `cmos_help(topic="schematic")`。
 
 ### 第 7 步：回写 Virtuoso（可选）
 调好以后如果要进 Cadence：`cmos_spectre` 导出的网表在 `out/cmoslab/spec_*.scs`，可以直接在 ADE 里导入；回写原理图的 `cmos_writeback` 见 `spectre.md`。

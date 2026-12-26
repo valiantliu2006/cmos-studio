@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="zh-CN" data-zcode-design>
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Virtuoso · CMOS Studio</title>
+<style>
+:root{color-scheme:light dark;--bg:#f4f6f8;--surface:#fff;--text:#17202b;--muted:#637081;--border:#d7dde5}
+@media(prefers-color-scheme:dark){:root{--bg:#16191e;--surface:#22272e;--text:#e6ecf3;--muted:#a8b4c2;--border:#3b444f}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 system-ui,sans-serif}
+header{position:sticky;top:0;z-index:1;background:var(--surface);border-bottom:1px solid var(--border);padding:12px 18px;display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+h1{font-size:16px;margin:0;font-weight:650}#status{font-size:12px;color:var(--muted)}#status.live{color:#13834d}#status.bad{color:#d05e38}
+button{font:inherit;border:1px solid var(--border);border-radius:6px;padding:5px 10px;background:var(--surface);color:var(--text);cursor:pointer}
+.spacer{flex:1}main{padding:12px;overflow:auto;min-height:280px}#screen{display:block;width:100%;height:auto;object-fit:contain;border:1px solid var(--border);border-radius:4px;background:#1d2024}#screen.full{width:auto;max-width:none}#screen:not([src]){display:none}
+#empty{padding:30px;text-align:center;color:var(--muted)}footer{padding:4px 18px 12px;color:var(--muted);font-size:12px}
+</style>
+</head>
+<body>
+<header><h1>Virtuoso 实时画面</h1><span id="status" role="status">连接中…</span><div class="spacer"></div>
+<button id="size" type="button">实际尺寸</button></header>
+<main><div id="empty">等待虚拟机截图</div><img id="screen" alt="Virtuoso 虚拟机当前桌面"></main>
+<footer><span id="detail">本地只读预览 · AI 通过聊天执行操作</span></footer>
+<script>
+const screen=document.getElementById('screen'),status=document.getElementById('status'),
+      detail=document.getElementById('detail'),empty=document.getElementById('empty'),size=document.getElementById('size');
+let digest='',objectUrl=null;
+size.onclick=()=>{const full=screen.classList.toggle('full');size.textContent=full?'适应窗口':'实际尺寸'};
+async function tick(){
+ try{
+  const r=await fetch('state',{cache:'no-store'});if(!r.ok)throw Error('state');const s=await r.json();
+  const age=Math.max(0,Math.round(Date.now()/1000-s.updated));
+  status.textContent=s.error?(s.paused?'已暂停：':'连接异常：')+s.error:('更新于 '+age+' 秒前');
+  status.className=s.error?'bad':age<12?'live':'';
+  detail.textContent=s.width+' × '+s.height+' · '+s.action+' · 只读预览，操作在聊天内完成';
+  if(s.digest&&s.digest!==digest){
+   const f=await fetch('frame.png?f='+encodeURIComponent(s.digest),{cache:'no-store'});if(!f.ok)throw Error('frame');
+   const next=URL.createObjectURL(await f.blob());screen.src=next;empty.hidden=true;
+   if(objectUrl)URL.revokeObjectURL(objectUrl);objectUrl=next;digest=s.digest;
+  }
+ }catch(e){status.textContent='预览未连接；请在聊天中检查/启动 GUI 会话';status.className='bad'}
+ finally{setTimeout(tick,1000)}
+}
+tick();
+</script>
+</body></html>

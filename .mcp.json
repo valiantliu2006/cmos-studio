@@ -2,12 +2,16 @@
   "mcpServers": {
     "cmos-studio": {
       "type": "stdio",
-      "command": "C:\\Users\\ljw20\\anaconda3\\python.exe",
-      "args": ["${ZCODE_PLUGIN_ROOT}/server/serve_mcp.py"],
+      "command": "${user_config.python_path}",
+      "args": [
+        "${ZCODE_PLUGIN_ROOT}/server/serve_mcp.py"
+      ],
       "cwd": "${ZCODE_PROJECT_DIR}",
       "env": {
         "PYTHONIOENCODING": "utf-8",
-        "CMOSLAB_PLUGIN_ROOT": "${ZCODE_PLUGIN_ROOT}"
+        "CMOSLAB_PLUGIN_ROOT": "${ZCODE_PLUGIN_ROOT}",
+        "ZCODE_PLUGIN_DATA": "${ZCODE_PLUGIN_DATA}",
+        "ZCODE_PROJECT_DIR": "${ZCODE_PROJECT_DIR}"
       },
       "timeoutMs": 600000
     }

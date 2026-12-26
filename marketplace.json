@@ -1,0 +1,21 @@
+{
+  "name": "cmos-studio-market",
+  "description": "CMOS Studio 本地电路设计、调参与 Virtuoso 聊天控制插件",
+  "plugins": [
+    {
+      "name": "cmos-studio",
+      "source": "./",
+      "description": "CMOS 电路分析、迭代调参与 Virtuoso 实时界面",
+      "version": "0.3.0",
+      "category": "engineering",
+      "tags": [
+        "cmos",
+        "eda",
+        "cadence",
+        "virtuoso",
+        "mcp"
+      ],
+      "strict": true
+    }
+  ]
+}
