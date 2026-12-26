@@ -1,0 +1,21 @@
+{
+  "name": "cmos-studio-market",
+  "description": "CMOS Studio 个人市场：实时电路设计、共享调参工作台与 Virtuoso 聊天控制",
+  "plugins": [
+    {
+      "name": "cmos-studio",
+      "source": "./",
+      "description": "电路分析、实时调参工作台、可编辑目标与固定参数、Virtuoso 同步界面",
+      "version": "0.4.0",
+      "category": "engineering",
+      "tags": [
+        "cmos",
+        "eda",
+        "cadence",
+        "virtuoso",
+        "mcp"
+      ],
+      "strict": true
+    }
+  ]
+}

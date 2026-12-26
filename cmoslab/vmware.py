@@ -36,6 +36,8 @@ DEFAULTS = {
     "lmin": 0.18e-6,
     "vdd": 1.8,
     "timeout": 900.0,
+    "gui_display": ":0",
+    "gui_xauthority": None,
 }
 
 

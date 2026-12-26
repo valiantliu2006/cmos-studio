@@ -215,9 +215,10 @@ def _circuit(nl, values, proc) -> dict:
     return {"moses": [{"name": m.name, "type": m.type, "d": m.d, "g": m.g, "s": m.s, "b": m.b, "w": m.w, "l": m.l,
                        "nf": m.nf, "m": m.m} for m in circ.moses],
             "elems": [{"kind": e.kind, "name": e.name, "a": e.nodes[0] if e.nodes else "0", "b": e.nodes[1] if len(e.nodes) > 1 else "0",
-                       "value": e.value, "dc": e.dc, "ac": e.ac, "gain": e.gain, "n": len(e.nodes)} for e in circ.elems],
+                       "value": e.value, "dc": e.dc, "ac": e.ac, "gain": e.gain, "n": len(e.nodes),
+                       "nodes": list(e.nodes), "vname": e.vname} for e in circ.elems],
             "outs": [o.lower() for o in circ.outs], "ins": [circ.elem(s).name for s in circ.inps], "vdd": proc.vdd,
-            "title": nl.title}
+            "title": nl.title, "supply": list(circ.supply)}
 
 
 # ---------------------------------------------------------------- 分析
@@ -294,6 +295,7 @@ def sweep(path=None, text=None, variable=None, lo=None, hi=None, n=21, log=None,
             L.append(f"  {mk} {'最高' if op == 'max' else '最低'}：{sw.variable} = {eng(b['value'])} 时 {mk} = {eng(b['metrics'].get(mk, float('nan')))}")
     d = sw.to_dict()
     d["meta"] = _meta("sweep", nl, src, proc)
+    d["circuit"] = _circuit(nl, _vals(nl, values), proc)
     files = {"json": _save(f"{tag}.json", d)}
     return _ok("\n".join(L), _round({"variable": d["variable"], "values": d["values"], "best": best,
                                      "points": [{"value": p["value"], "ok": p["ok"], "metrics": p["metrics"], "message": p.get("message", "")} for p in d["points"]]}), files)
@@ -314,6 +316,7 @@ def sweep2(path=None, text=None, var1=None, var2=None, lo1=None, hi1=None, lo2=N
         return fail(f"{type(ex).__name__}: {ex}")
     d = g.to_dict()
     d["meta"] = _meta("sweep2", nl, src, proc)
+    d["circuit"] = _circuit(nl, _vals(nl, values), proc)
     files = {"json": _save(f"{tag}.json", d)}
     return _ok(f"【{nl.title}】二维扫描（网表 {src}）\n" + g.text(), _round(d), files)
 
@@ -361,6 +364,7 @@ def sensitivity(path=None, text=None, values=None, process=None, names=None, met
         L += ["", B.windows_text(r.bias_windows)]
         data = {"device": dev, "dc": dcs, "metric_sensitivity": sens, "elasticity": el if (outs and src0) else None,
                 "bias_windows": r.bias_windows, "values": values, "meta": _meta("sensitivity", nl, src, proc)}
+        data["circuit"] = _circuit(nl, values, proc)
         files = {"json": _save(f"{tag}.json", data)}
         return _ok("\n".join(L), _round(data), files)
     except Exception as ex:                                      # noqa: BLE001
@@ -444,6 +448,7 @@ def spectre(path=None, text=None, values=None, process=None, models="auto", clos
                    "engine_metrics": r.metrics, "spectre_margin": {k: (v[0] if hasattr(v, "__len__") else v) for k, v in (res.info.get("margin") or {}).items() if "Margin" in k and "Info" not in k}})
     data["meta"] = {"kind": "spectre", "title": nl.title, "path": src, "process": proc.name, "models": info["models"],
                     "time": time.strftime("%Y-%m-%d %H:%M:%S"), "values": _vals(nl, values), "netlist": net, "raw_dir": res.raw_dir}
+    data["circuit"] = _circuit(nl, _vals(nl, values), proc)
     files["json"] = _save(f"{tag}_compare.json", data)
     return _ok(text, data, files)
 
