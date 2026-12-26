@@ -11,8 +11,8 @@ from pathlib import Path
 import shutil
 
 ROOT = Path(__file__).resolve().parents[1]
-DIRS = (".zcode-plugin", "commands", "skills", "cmoslab", "server", "process", "examples", "tests")
-FILES = (".mcp.json", ".gitignore", "README.md", "LICENSE", "requirements.txt")
+DIRS = (".zcode-plugin", "commands", "skills", "cmoslab", "server", "process", "examples", "tests", "scripts")
+FILES = (".mcp.json", ".gitignore", "README.md", "LICENSE", "requirements.txt", "marketplace.json")
 
 
 def build_marketplace(destination, root=ROOT):
