@@ -4,7 +4,7 @@
     cmos_status / cmos_help / cmos_describe / cmos_analyze / cmos_sweep / cmos_sweep2 / cmos_sensitivity /
     cmos_optimize / cmos_spectre / cmos_calibrate / cmos_job / cmos_jobs / cmos_panel
 
-所有工具返回 markdown 文本。耗时长的（优化、Spectre、PDK 提取）可以放后台（wait=False），再用 cmos_job 取结果。
+普通工具返回 markdown 文本，GUI 观察工具返回 MCP PNG 图像与文本。耗时长的（优化、Spectre、PDK 提取）可以放后台（wait=False），再用 cmos_job 取结果。
 工作目录是 ZCode 的工作区（ZCODE_PROJECT_DIR），结果落在 <工作区>/out/cmoslab/。
 只用 Python 标准库 + numpy（scipy 可选）；需要虚拟机时才用到 VMware 通道。
 """
@@ -57,7 +57,7 @@ def _bounds(b):
 def cmos_help(topic: str = "workflow") -> str:
     """使用说明与公式速查。topic：workflow（工作流与各工具用法）/ netlist（网表语法）/ metrics（指标名与单位）/
     goals（目标与约束）/ spectre（Spectre 复核）/ analysis（电路分析方法）/ formulas（CMOS 参数与公式总结）/
-    devices（MOS 参数：W/L、Cox、Cgd、gm、gmb、ro …）/ stages（各类电路连接方式：五种管子角色、级联结构）。"""
+    devices（MOS 参数：W/L、Cox、Cgd、gm、gmb、ro …）/ stages（各类电路连接方式：五种管子角色、级联结构）/ schematic（电路图绘制与验收）/ virtuoso-gui（实时界面与聊天控制）/ tuning（实时调参与共享配置）。"""
     base = ROOT / "skills" / "cmos-studio" / "references"
     topic = (topic or "workflow").strip().lower()
     alias = {"流程": "workflow", "网表": "netlist", "指标": "metrics", "目标": "goals", "公式": "formulas", "参数": "devices",
@@ -65,9 +65,9 @@ def cmos_help(topic: str = "workflow") -> str:
     topic = alias.get(topic, topic)
     cand = {"workflow": ["workflow.md"], "netlist": ["netlist.md"], "metrics": ["metrics.md"], "goals": ["goals.md"],
             "spectre": ["spectre.md"], "analysis": ["analysis.md"], "formulas": ["formulas.md"], "devices": ["devices.md"],
-            "stages": ["stages.md"]}.get(topic)
+            "stages": ["stages.md"], "schematic": ["schematic.md"], "virtuoso-gui": ["virtuoso-gui.md"], "tuning": ["tuning.md"]}.get(topic)
     if not cand:
-        return (f"没有 topic={topic!r}。可选：workflow、netlist、metrics、goals、spectre、analysis、formulas、devices、stages。")
+        return (f"没有 topic={topic!r}。可选：workflow、netlist、metrics、goals、spectre、analysis、formulas、devices、stages、schematic、virtuoso-gui、tuning。")
     for fn in cand:
         p = base / fn
         if p.is_file():
@@ -198,13 +198,101 @@ def cmos_loop_server(action: str = "start") -> str:
     return api.loop_server(action)["text"]
 
 
+# ---------------------------------------------------------------- 实时交互调参
+from cmoslab import tuning as TUNE
+import json as _json
+
+@mcp.tool()
+def cmos_tune_start(path: str | None = None, text: str | None = None, goals: dict | list[str] | None = None,
+                    values: dict | None = None, locked: list[str] | None = None, bounds: dict | None = None,
+                    process: str | None = None, run: bool = True, n_scan: int = 60,
+                    n_seeds: int = 2, max_iter: int = 20, time_budget: float = 120.0) -> str:
+    """创建实时调参工作台，返回本地 URL（在 ZCode 内置浏览器打开）和配置版本。
+    默认后台连续运行真实粗扫描/LM 优化。目标可为列表或结构化字典，
+    如 {"gain_db":{"op":"min","value":60},"pm_deg":{"op":"range","lo":60,"hi":80}}。
+    locked 固定参数；bounds 为下限上限；run=false 仅初始化，等待编辑。"""
+    try:
+        data = TUNE.start(path,text,goals,values,locked,bounds,process,run,
+                          n_scan=n_scan,n_seeds=n_seeds,max_iter=max_iter,time_budget=time_budget)
+        return "工作台 URL："+data["url"]+"\n用 ZCode 内置浏览器打开并保留实时预览。\n"+_json.dumps(data,ensure_ascii=False)
+    except Exception as ex:
+        return f"调参未启动：{ex}"
+
+
+@mcp.tool()
+def cmos_tune_edit(revision: int, goals: dict | None = None, parameters: dict | None = None) -> str:
+    """AI 与用户共用配置。先 cmos_tune_control(status) 取 revision，再原子修改。
+    goals：指标名 → {op:min/max/target,value,weight} 或 {op:range,lo,hi,weight}；null 删除。
+    parameters：参数名 → {value,lo,hi,locked} 的部分字段；锁定值、范围与目标均严格生效。
+    用户显式锁定/指定的值不擅自改变；运行中修改会在安全计算边界重启新版本。"""
+    try:
+        return _json.dumps(TUNE.current().edit(revision,goals,parameters,actor="AI"),ensure_ascii=False)
+    except Exception as ex:
+        return f"调参编辑未应用：{ex}"
+
+
+@mcp.tool()
+def cmos_tune_control(action: str = "status") -> str:
+    """查询/运行/暂停/停止当前工作台（status/run/pause/stop）。
+    status 返回最新测量、可行最优、目标、配置版本和结果 JSON 路径。暂停不是杀进程；等待当前分析安全退出。"""
+    try:
+        return _json.dumps(TUNE.control(action),ensure_ascii=False)
+    except Exception as ex:
+        return f"调参控制未完成：{ex}"
+
+
 # ---------------------------------------------------------------- 虚拟机查看与操作
 @mcp.tool()
 def cmos_vm(action: str = "status", command: str = "") -> str:
     """查看与操作 VMware 里的 Cadence 虚拟机。action：status（状态）/ start（无界面启动）/ screenshot（客户机截屏拉回本地，
     助手直接查看图片）/ exec（执行一段 shell 并返回输出）/ ocean（跑一段 OCEAN 脚本）/ view（生成自动刷新的 vmview.html）。
-    只用普通账号，只在插件目录下写文件，不自动关机。GUI 鼠标键盘级操作不在此工具里（需要时用宿主的 computer-use 插件）。"""
+    只用普通账号，只在插件目录下写文件，不自动关机。GUI 鼠标键盘级操作用 cmos_gui_control / cmos_gui_observe / cmos_gui_input。"""
     return api.vm(action, command)["text"]
+
+
+# ---------------------------------------------------------------- Virtuoso GUI (opt-in, scoped to current MCP server)
+from cmoslab import virtuoso_gui as VGUI
+from mcp.types import TextContent
+
+@mcp.tool()
+def cmos_gui_control(action: str = "status", interval: float = 3.0) -> str:
+    """启动/查询/停止 Virtuoso 实时界面：start 返回只读 localhost URL（用 ZCode 内置浏览器打开）；
+    status 查询状态，stop 停止刷新并清理临时截屏，不退出 Virtuoso/VM。
+    interval 为截图间隔（秒，2~30，实际刷新受 vmrun 延迟限制）。
+    必须先登录已运行的普通用户 X11 桌面；本工具不自动开机、提权或安装依赖。"""
+    try:
+        return VGUI.control(action, interval)
+    except VGUI.GuiError as ex:
+        return f"GUI 未完成：{ex}"
+    except Exception:
+        return "GUI 通道失败：检查 VMware、cadence.local.json 与图形会话。"
+
+
+@mcp.tool()
+def cmos_gui_observe():
+    """获取当前 Virtuoso/VM 桌面 PNG（实际 MCP 图像）与一次性 frame_id。
+    以原始截图像素为坐标，观察后再使用 cmos_gui_input，不能猜测 UI 状态。"""
+    try:
+        return VGUI.image_content(VGUI.current().observe())
+    except VGUI.GuiError as ex:
+        return [TextContent(type="text", text=f"GUI 未完成：{ex}")]
+
+
+@mcp.tool()
+def cmos_gui_input(frame_id: str, action: str, x: int | None = None, y: int | None = None,
+                   x2: int | None = None, y2: int | None = None, button: int = 1,
+                   key: str = "", text: str = "", scroll: int = 0):
+    """引用最新 frame_id 在客户机 X11 执行一个操作，再返回最新 PNG 与下一次 frame_id。
+    action=move/click/double_click/drag/scroll/key/text；x,y 为像素，drag 另给 x2,y2，
+    button=1/2/3，scroll=正数向上/负数向下，key=Escape/Return/ctrl+s 等单个组合键，
+    text=可打印 ASCII（回车单独发送）。截图内容变化/过期/不同窗口时拒绝输入，观察后再决定。
+    不接受 shell，不自动重复输入。仅执行用户授权的 Virtuoso 任务。"""
+    try:
+        return VGUI.image_content(VGUI.current().input(
+            frame_id, action, x=x, y=y, x2=x2, y2=y2, button=button,
+            key=key, text=text, scroll=scroll))
+    except VGUI.GuiError as ex:
+        return [TextContent(type="text", text=f"GUI 未完成：{ex}")]
 
 
 # ---------------------------------------------------------------- 后台任务
@@ -231,7 +319,7 @@ try:
     def cmos_panel(out_dir: str = "", source: str = "latest", title: str = "") -> str:
         """生成智能展示面板（自包含 HTML：电路图、器件表、波特图、零极点、阶跃、噪声、扫描、迭代轨迹）。
         out_dir 是面板文件要放到的目录（内嵌显示时用会话的 visualizations 目录）；source 取 latest / analysis /
-        optimize / sweep / sensitivity / spectre，或某个结果 json 的路径。返回文件路径和引用方式。"""
+        optimize / sweep / sensitivity / spectre，或某个结果 json 的路径。返回文件路径、引用方式及电路图布线验收结果。"""
         r = PANEL.build(out_dir or api.out_dir(), source=source, title=title)
         return r["text"]
 except ImportError:                                              # 面板模块还没装上就不注册这个工具

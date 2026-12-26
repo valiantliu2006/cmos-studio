@@ -79,7 +79,7 @@ def loop_reset(path=None, text=None, goals=None, values=None, locked=None, bound
              "base": dict(pr.base), "note": note, "steps": []}
         _write_hist(h)
         L = [f"循环会话已开始：{nl.title}（{src}，工艺 {proc.name}）",
-             "  目标：" + "；".join(f"{k} {'≥' if g['op'] == 'min' else ('≤' if g['op'] == 'max' else '=')} {MT._fmt(k, g['value'])}" for k, g in pr.goals.items()),
+             "  目标：" + "；".join(f"{k} {MT.goal_text(k,g)}" for k, g in pr.goals.items()),
              "  可动变量：" + "，".join(pr.names) + (f"；锁定：{'，'.join(h['locked'])}" if h["locked"] else "")]
         return A._ok("\n".join(L), {"loop": _hist_path()})
     except Exception as ex:                                          # noqa: BLE001
@@ -101,6 +101,9 @@ def iterate(path=None, text=None, goals=None, values=None, locked=None, bounds=N
             s_ = h["steps"][-1]
             cur.update((s_.get("proposal") if s_.get("accepted") else s_.get("values")) or {})
         cur.update(A._vals(nl, values) or {})
+        goals = goals if goals is not None else h.get("goals")
+        if bounds is None:
+            bounds = {b["name"]:(b["lo"],b["hi"]) for b in h.get("bounds",[])}
         pr = _mk_problem(nl, goals, locked, {k: A._num(v) if isinstance(v, str) else v for k, v in (bounds or {}).items()}, cur)
         if locked != h.get("locked"):
             h["locked"] = [nl.canon(n) for n in (locked or []) if nl.variables.get(nl.canon(n)) is not None]
@@ -125,11 +128,15 @@ def iterate(path=None, text=None, goals=None, values=None, locked=None, bounds=N
             grad = [0.0] * len(pr.names)
             for j, mk in enumerate(unmet):
                 g = pr.goals[mk]
-                sgn = 1.0 if g["op"] == "min" else -1.0          # min = 越大越好
-                sc = 10.0 if mk.endswith(("_db", "_deg", "_pct")) else max(abs(g["value"]), 1e-12)
-                gap = g["weight"] * max(0.0, (g["value"] - goals_now[mk]["value"]) * (1 if g["op"] == "min" else -1) * sgn / sc)
+                v = goals_now.get(mk,{}).get("value")
+                if v is None:
+                    continue
+                target = min(max(v,g["lo"]),g["hi"]) if g["op"]=="range" else g["value"]
+                sgn = 1.0 if target > v else -1.0
+                sc = 10.0 if mk.endswith(("_db", "_deg", "_pct")) else max(abs(target), 1e-12)
+                gap = g["weight"] * abs(target-v) / sc
                 for i in range(len(pr.names)):
-                    if sens.get("ok", [True] * len(pr.names))[j] and S and S[i][j] is not None:
+                    if sens.get("ok", [True] * len(pr.names))[i] and S and S[i][j] is not None and math.isfinite(S[i][j]):
                         grad[i] += sgn * gap * S[i][j]
             nrm = max(abs(x) for x in grad) or 1.0
             stp = float(step)
@@ -158,8 +165,8 @@ def iterate(path=None, text=None, goals=None, values=None, locked=None, bounds=N
                  "proposal": {n: prop_vals[n] for n in pr.names}, "proposal_u": [float(x) for x in prop_u],
                  "accepted": accepted, "why": why, "note": note, "elapsed": time.time() - t0}
         h.setdefault("steps", []).append(entry)
-        if h.get("names") != pr.names:
-            h["names"], h["goals"] = pr.names, {k: dict(g) for k, g in pr.goals.items()}
+        h["names"], h["goals"] = pr.names, {k: dict(g) for k, g in pr.goals.items()}
+        h["bounds"] = [{"name":n,"lo":float(pr.lo[j]),"hi":float(pr.hi[j]),"log":bool(pr.log[j])} for j,n in enumerate(pr.names)]
         _write_hist(h)
         _ensure_server()
 

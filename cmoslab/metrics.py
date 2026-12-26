@@ -158,8 +158,7 @@ class Analysis:
         if self.goals:
             parts = []
             for k, g in self.goals.items():
-                sym = {"min": "≥", "max": "≤", "target": "="}[g["op"]]
-                parts.append(f"{k} {_fmt(k, g['value'])} {sym} {_fmt(k, g['target'])} {'✓' if g['ok'] else '✗'}")
+                parts.append(f"{k} {_fmt(k, g['value'])} {goal_text(k, g)} {'✓' if g['ok'] else '✗'}")
             L.append("  目标：" + "；".join(parts) + f"　→ 残差 {self.residual:.3g}")
         return "\n".join(L)
 
@@ -738,8 +737,13 @@ _DB_LIKE = ("_db", "_deg", "_pct")
 
 def goal_residual(name: str, value, op: str, target: float) -> tuple[bool, float]:
     """单个目标的 (达成?, 归一化残差)。dB/角度类每 10 记 1，其余按相对偏差。"""
-    if value is None:
+    if value is None or not math.isfinite(value):
         return False, 1.0
+    if op == "range":
+        lo, hi = target
+        scale = 10.0 if name.endswith(_DB_LIKE) else max(abs(lo), abs(hi), 1e-12)
+        gap = max(lo - value, value - hi, 0.0)
+        return gap == 0.0, gap / scale
     scale = 10.0 if name.endswith(_DB_LIKE) else max(abs(target), 1e-12)
     if op == "min":                                     # 要求 ≥ target
         gap = target - value
@@ -751,11 +755,24 @@ def goal_residual(name: str, value, op: str, target: float) -> tuple[bool, float
     return gap <= 0.0, max(0.0, gap) / scale
 
 
+def goal_target(g):
+    return (g["lo"], g["hi"]) if g["op"] == "range" else g.get("target", g.get("value"))
+
+
+def goal_text(name, g):
+    target = goal_target(g)
+    if g["op"] == "range":
+        return f"∈ [{_fmt(name, target[0])}, {_fmt(name, target[1])}]"
+    return {"min": "≥", "max": "≤", "target": "="}[g["op"]] + " " + _fmt(name, target)
+
+
 def _goals(metrics: dict, goals: dict, res: Analysis) -> tuple[dict, float]:
     out, total = {}, 0.0
     for name, g in goals.items():
         v = metric_in(metrics, name)
-        ok, r = goal_residual(name.lower(), v, g["op"], g["value"])
+        ok, r = goal_residual(name.lower(), v, g["op"], goal_target(g))
         out[name] = {"value": v, "op": g["op"], "target": g["value"], "ok": ok, "residual": r, "weight": g.get("weight", 1.0)}
+        if g["op"] == "range":
+            out[name].update(lo=g["lo"], hi=g["hi"])
         total += r * g.get("weight", 1.0)
     return out, total
