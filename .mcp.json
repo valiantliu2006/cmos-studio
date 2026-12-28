@@ -2,7 +2,7 @@
   "mcpServers": {
     "cmos-studio": {
       "type": "stdio",
-      "command": "C:\\Users\\ljw20\\anaconda3\\python.exe",
+      "command": "${user_config.python_path}",
       "args": [
         "${ZCODE_PLUGIN_ROOT}/server/serve_mcp.py"
       ],

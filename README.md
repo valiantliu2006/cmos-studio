@@ -10,7 +10,7 @@ CMOS 电路智能设计与调参工具流（ZCode 插件）。在聊天里用自
 
 1. 在 ZCode 插件市场 → 添加 → 添加插件市场，选择本地克隆的仓库目录（根目录含 `marketplace.json`），或在版本合并发布后填写 `valiantliu2006/cmos-studio`。
 2. 核对源码和权限，在个人市场 `cmos-studio-market` 中安装 CMOS Studio。
-3. 核对 MCP 实际使用的 Python（需 numpy、scipy、mcp；0.6.1 的 .mcp.json 使用固定路径，详见使用手册）。在工作区原有 `config/cadence.local.json` 保留 VMware 普通用户连接配置。
+3. 核对 MCP 实际使用的 Python（需 numpy、scipy、mcp；0.7.0 支持配置解释器；旧宿主可生成兼容包，详见使用手册）。在工作区原有 `config/cadence.local.json` 保留 VMware 普通用户连接配置。
 4. 新建任务试用；更新源码后刷新市场源并更新插件，或按 ZCode 支持的方式重新加载会话。已安装插件为源码拷贝，不能只修改仓库而不更新插件。
 
 如果某版本客户端不识别仓库根目录形式的插件源，运行 `python scripts/build_marketplace.py <新的市场目录>`，再添加该目录。生成标准 `marketplace.json + plugins/cmos-studio/` 结构，不会复制本地 config、结果目录或凭据。
@@ -48,7 +48,7 @@ tests/                      测试
 ## 配置
 
 - **虚拟机 / Cadence**：`<工作区>/config/cadence.local.json`（已被 .gitignore 忽略），字段：`vmrun`、`vmx`、`user`、`password`、`guest_dir`、`model_lib` 等；查找顺序：环境变量 `CMOSLAB_CONFIG` → `ZCODE_PLUGIN_DATA` → `<工作区>/config/` → 插件目录 `config/`。只用普通账号，只在 `guest_dir` 下读写，不自动关机。
-- **Python**：需核对当前 `.mcp.json` 的 `command` 路径（需要 numpy、scipy、mcp）。0.6.1 仍为维护者本机固定路径，不能假定 `python_path` 配置已覆盖。详见中文使用手册。
+- **Python**：需核对当前 `.mcp.json` 的 `command` 路径（需要 numpy、scipy、mcp）。0.7.0 使用 `python_path`，但需要核对宿主实际展开；旧宿主可生成兼容包。详见中文使用手册。
 - **结果目录**：`<工作区>/out/cmoslab/`（可用环境变量 `CMOSLAB_OUT` 改）。
 
 ## 命令行（不走聊天时）
@@ -95,3 +95,32 @@ python -m cmoslab.api analyze examples/two_stage_miller.sp
 在插件详情配置中启用“默认展开工作台”（默认已开）。确认 ZCode 官方 Browser Use 插件和设置 → 浏览器控制中的内置浏览器控制已开启，并新建任务。发送 `/workbench` 或“打开 CMOS Studio 工作台”，先显示空工作台，不启动虚拟机或计算。启动调参、Virtuoso 或生成报告时会要求助手通过 Browser Use 立即打开/复用同一标签，宿主自动展开右侧面板；标签内切换三种视图。直接 URL/报告文件仍保留。关闭默认展开可手动打开，不影响计算。
 
 ZCode 未公开安装/启用开关直接展开原生窗口的 API；实际展开发生在助手创建浏览器标签时。SessionStart 和 PostToolUse hook 是辅助上下文（Node 在 PATH 时可运行），不启动外部浏览器。详细行为和限制参见 `cmos_help(topic="display")`。
+
+## 0.7.0：逐级原理图预览（只读，不写 Virtuoso）
+
+用 `cmos_layout_plan` 输入原有器件、精确端子网络、外部端口和显式分级
+（每级 `id/devices/inputs/outputs`）。返回细线 SVG、同一求解器优化前后
+review.html、完整 JSON 端子映射和诊断。多级反馈或远距离线路以真实同名
+逻辑网标表示；可用 display_groups 分图。没有 stages 时只返回抽象网标图，
+不会自动猜测真实电路。请使用新 output_name，旧预览不覆盖。
+
+`cmos_native_schematic_dry_run` 是**实验性只读**原电路导入准备工具。
+提供真实导出 cellview、原 master、原端子/参数/网络和独立记录的源 SHA256，
+得到独立工作副本的候选 manifest；不执行 SKILL，不运行 Cadence，不创建
+工作副本，不代表 native schCheck、LVS、DRC、PEX 或 Spectre 验证。查看
+[输入契约](docs/NATIVE_SCHEMATIC_DRY_RUN_R4.md)和
+[实测原理图](docs/STAGE_READABILITY_MEASUREMENTS_20261228.md)。
+实际 PDK 版图规划尚未包含在此发布版本。
+
+`.mcp.json` 使用插件已有的 python_path 配置。请保持原来用于 Spectre、
+VMware 的 Python 环境。如宿主不能展开该变量，请在本机插件配置保持原
+解释器的绝对路径；不要覆盖现有 config/out 或 PDK。云端测试不等于
+真实 ZCode 宿主/VM 验证。
+
+如果宿主不支持 `user_config.python_path` 插值，可在源码目录使用
+`python scripts/build_marketplace.py NEW_DIRECTORY --python-path "YOUR_PYTHON_EXECUTABLE"`
+生成独立的兼容安装包（保留本机原来可用的 Python 可执行文件绝对路径）。
+这只修改新包的 MCP command，不改原项目配置。两种配置均通过真实 stdio
+MCP 调用的离线验证；并未实际运行 ZCode 宿主。GUI 输入现在要求90秒内、
+单次使用的观察帧；若画面或前台窗口改变（包括光标变化），先重新观察，
+不要让助手盲目重试。

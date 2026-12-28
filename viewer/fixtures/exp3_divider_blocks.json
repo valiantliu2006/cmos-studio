@@ -1,0 +1,125 @@
+{
+  "meta": {
+    "experiment": "Exp3",
+    "basis": "functional-block model from experiment report; NOT a transistor-level DFF netlist",
+    "warning": "requires native hierarchical cell extraction"
+  },
+  "ports": {
+    "inputs": [
+      "RF_IN"
+    ],
+    "outputs": [
+      "Q"
+    ],
+    "power": [
+      "VDD"
+    ],
+    "ground": [
+      "VSS"
+    ]
+  },
+  "devices": [
+    {
+      "name": "CLK_BUF",
+      "kind": "subckt",
+      "pins": {
+        "in": "RF_IN",
+        "out": "CK",
+        "outb": "CKN",
+        "vdd": "VDD",
+        "vss": "VSS"
+      }
+    },
+    {
+      "name": "MASTER",
+      "kind": "subckt",
+      "pins": {
+        "d": "D",
+        "ck": "CK",
+        "ckn": "CKN",
+        "q": "QM",
+        "vdd": "VDD",
+        "vss": "VSS"
+      }
+    },
+    {
+      "name": "SLAVE",
+      "kind": "subckt",
+      "pins": {
+        "d": "QM",
+        "ck": "CKN",
+        "ckn": "CK",
+        "q": "Q",
+        "qb": "QBAR",
+        "vdd": "VDD",
+        "vss": "VSS"
+      }
+    },
+    {
+      "name": "FB_INV",
+      "kind": "subckt",
+      "pins": {
+        "in": "QBAR",
+        "out": "D",
+        "vdd": "VDD",
+        "vss": "VSS"
+      }
+    }
+  ],
+  "stages": [
+    {
+      "id": "clock",
+      "devices": [
+        "CLK_BUF"
+      ],
+      "inputs": [
+        "RF_IN"
+      ],
+      "outputs": [
+        "CK",
+        "CKN"
+      ]
+    },
+    {
+      "id": "master",
+      "devices": [
+        "MASTER"
+      ],
+      "inputs": [
+        "CK",
+        "CKN",
+        "D"
+      ],
+      "outputs": [
+        "QM"
+      ]
+    },
+    {
+      "id": "slave",
+      "devices": [
+        "SLAVE"
+      ],
+      "inputs": [
+        "CK",
+        "CKN",
+        "QM"
+      ],
+      "outputs": [
+        "Q",
+        "QBAR"
+      ]
+    },
+    {
+      "id": "feedback",
+      "devices": [
+        "FB_INV"
+      ],
+      "inputs": [
+        "QBAR"
+      ],
+      "outputs": [
+        "D"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,122 @@
+{
+  "meta": {
+    "experiment": "Exp1",
+    "basis": "representative common-source amplifier topology only; not original native netlist"
+  },
+  "ports": {
+    "inputs": [
+      "VIN"
+    ],
+    "outputs": [
+      "VOUT"
+    ],
+    "power": [
+      "VDD"
+    ],
+    "ground": [
+      "VSS"
+    ]
+  },
+  "devices": [
+    {
+      "name": "CIN",
+      "kind": "c",
+      "pins": {
+        "a": "VIN",
+        "b": "G"
+      }
+    },
+    {
+      "name": "R1",
+      "kind": "r",
+      "pins": {
+        "a": "VDD",
+        "b": "G"
+      }
+    },
+    {
+      "name": "R2",
+      "kind": "r",
+      "pins": {
+        "a": "G",
+        "b": "VSS"
+      }
+    },
+    {
+      "name": "MN",
+      "kind": "nmos",
+      "pins": {
+        "d": "D",
+        "g": "G",
+        "s": "VSS",
+        "b": "VSS"
+      }
+    },
+    {
+      "name": "RD",
+      "kind": "r",
+      "pins": {
+        "a": "VDD",
+        "b": "D"
+      }
+    },
+    {
+      "name": "COUT",
+      "kind": "c",
+      "pins": {
+        "a": "D",
+        "b": "VOUT"
+      }
+    },
+    {
+      "name": "RL",
+      "kind": "r",
+      "pins": {
+        "a": "VOUT",
+        "b": "VSS"
+      }
+    }
+  ],
+  "stages": [
+    {
+      "id": "input_bias",
+      "devices": [
+        "CIN",
+        "R1",
+        "R2"
+      ],
+      "inputs": [
+        "VIN"
+      ],
+      "outputs": [
+        "G"
+      ]
+    },
+    {
+      "id": "cs_gain",
+      "devices": [
+        "MN",
+        "RD"
+      ],
+      "inputs": [
+        "G"
+      ],
+      "outputs": [
+        "D"
+      ]
+    },
+    {
+      "id": "output_load",
+      "devices": [
+        "COUT",
+        "RL"
+      ],
+      "inputs": [
+        "D"
+      ],
+      "outputs": [
+        "VOUT"
+      ]
+    }
+  ]
+}

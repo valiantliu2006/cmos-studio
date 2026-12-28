@@ -11,12 +11,15 @@ from pathlib import Path
 import shutil
 
 ROOT = Path(__file__).resolve().parents[1]
-DIRS = (".zcode-plugin", "commands", "skills", "cmoslab", "server", "process", "examples", "tests", "scripts", "hooks", "docs")
+DIRS = (".zcode-plugin", "commands", "skills", "cmoslab", "server", "process", "examples", "tests", "scripts", "hooks", "docs", "viewer")
 FILES = (".mcp.json", ".gitignore", "README.md", "LICENSE", "requirements.txt", "marketplace.json")
 
 
-def build_marketplace(destination, root=ROOT):
+def build_marketplace(destination, root=ROOT, python_path=None):
     destination, root = Path(destination).resolve(), Path(root).resolve()
+    if python_path is not None and (not isinstance(python_path,str) or not python_path.strip() or
+                                    python_path.strip()!=python_path or any(ord(c)<32 for c in python_path)):
+        raise ValueError("Invalid interpreter command; provide an executable path, not a shell command")
     # A fresh target is required; no arbitrary overwrite or deletion. The copy
     # allowlist excludes .git, config/, out/, chats, logs and all credentials.
     if destination.exists():
@@ -33,6 +36,13 @@ def build_marketplace(destination, root=ROOT):
         src = root / name
         if src.is_file():
             shutil.copy2(src, plugin / name)
+    if python_path is not None:
+        config=plugin/".mcp.json"
+        mcp=json.loads(config.read_text(encoding="utf-8"))
+        # Optional host compatibility variant: a literal executable argument,
+        # no shell expansion, credentials, or modification to source config.
+        mcp["mcpServers"]["cmos-studio"]["command"]=python_path
+        config.write_text(json.dumps(mcp,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
     market = json.loads((root / "marketplace.json").read_text(encoding="utf-8"))
     market["plugins"][0]["source"] = "./plugins/cmos-studio"
     (destination / "marketplace.json").write_text(
@@ -53,5 +63,6 @@ def build_marketplace(destination, root=ROOT):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("destination", help="未存在的个人市场目录")
+    parser.add_argument("--python-path",help="Optional literal interpreter executable (for hosts without user_config interpolation)")
     args = parser.parse_args()
-    print(build_marketplace(args.destination))
+    print(build_marketplace(args.destination,python_path=args.python_path))

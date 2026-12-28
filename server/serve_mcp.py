@@ -356,6 +356,60 @@ except ImportError:                                              # 面板模块�
     pass
 
 
+# ---------------------------------------------------------------- Conservative layout planning
+@mcp.tool()
+def cmos_layout_plan(spec: dict, output_name: str = "layout_preview") -> str:
+    """Plan a label-connected, crossing-free schematic view from verified device pins.
+
+    spec: {"devices":[{"name":"M1","kind":"nmos","pins":{"d":"out","g":"in","s":"0","b":"0"}}],
+           "ports":{"inputs":["in"],"outputs":["out"],"power":["vdd"],"ground":["0"]}}
+    Pass explicit stages [{id,devices,inputs,outputs}] for validated orthogonal geometry, per-device height optimization, and same-engine before/after review.html. Without stages returns an abstract all-label diagram. Does NOT generate physical layout or execute Virtuoso, DRC, LVS or PEX.
+    """
+    import json
+    import re
+    if "stages" in spec:
+        from cmoslab.stage_render import export
+    else:
+        from cmoslab.layout_planner import export
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", output_name):
+        return "Invalid output_name: use only letters, digits, _ or - (max 64)"
+    base = Path(os.environ["CMOSLAB_OUT"]).resolve() / "layout_plans" / output_name
+    try:
+        if base.exists() or base.is_symlink():
+            raise ValueError("Preview already exists; choose a new output_name")
+        # Reserve fresh output directory atomically; never overwrite an older result.
+        base.mkdir(parents=True,exist_ok=False)
+        return json.dumps(export(spec, base), ensure_ascii=False, indent=2)
+    except (ValueError, TypeError, KeyError, OSError) as ex:
+        return f"Layout planning rejected input: {ex}"
+
+
+@mcp.tool()
+def cmos_native_schematic_dry_run(source: dict, stages: list[dict], target: dict,
+                                  expected_source_sha256: str,
+                                  output_name: str = "native_dry_run") -> str:
+    """Read-only staging manifest from a complete caller-supplied native export.
+
+    Explicit source cell, native masters and terminal-name/role/net map,
+    exact parameters and ports are required. SHA256 freezes the supplied
+    snapshot; no live source check, target creation or SKILL execution.
+    A separate target cellview is mandatory. Logical coordinates are not OA.
+    """
+    import json
+    import re
+    from cmoslab.native_schematic import save
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", output_name):
+        return "Invalid output_name: use only letters, digits, _ or - (max 64)"
+    base=Path(os.environ["CMOSLAB_OUT"]).resolve()/"native_dry_runs"/output_name
+    try:
+        if base.exists() or base.is_symlink():
+            raise ValueError("Preview already exists; choose a new output_name")
+        return json.dumps(save(source,stages,target,expected_source_sha256,base),
+                          ensure_ascii=False,indent=2)
+    except (ValueError,TypeError,KeyError,OSError) as ex:
+        return f"Native dry run rejected: {ex}"
+
+
 class _StdoutGuard:
     """stdout 是 JSON-RPC 信道：MCP 只用它的 ``.buffer``，其余任何 write / print 都改道到 stderr。"""
 

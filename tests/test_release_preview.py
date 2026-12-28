@@ -1,0 +1,56 @@
+"""Check the packaged entry point with resolved template and literal fallback."""
+import asyncio
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+from mcp import ClientSession,StdioServerParameters
+from mcp.client.stdio import stdio_client
+
+ROOT=Path(__file__).resolve().parents[1]
+
+class ReleasePreview(unittest.TestCase):
+    def test_built_marketplace_entrypoint_both_configurations(self):
+        def resolve(value,replacements):
+            for k,v in replacements.items():value=value.replace(k,v)
+            self.assertNotIn("${",value)
+            return value
+        async def run():
+            with tempfile.TemporaryDirectory() as tmp:
+                for literal in (False,True):
+                    dest=Path(tmp)/("literal" if literal else "template")
+                    out=Path(tmp)/f"out{literal}"
+                    cmd=[sys.executable,str(ROOT/"scripts/build_marketplace.py"),str(dest)]
+                    if literal:cmd+=["--python-path",sys.executable]
+                    subprocess.run(cmd,check=True,capture_output=True)
+                    market=json.loads((dest/"marketplace.json").read_text())
+                    plugin=dest/market["plugins"][0]["source"]
+                    manifest=json.loads((plugin/".zcode-plugin/plugin.json").read_text())
+                    self.assertEqual(market["plugins"][0]["version"],manifest["version"])
+                    mcp=json.loads((plugin/manifest["mcpServers"]).read_text())["mcpServers"]["cmos-studio"]
+                    self.assertEqual(mcp["command"],sys.executable if literal else "${user_config.python_path}")
+                    replacements={"${user_config.python_path}":sys.executable,"${ZCODE_PLUGIN_ROOT}":str(plugin),
+                                  "${ZCODE_PROJECT_DIR}":tmp,"${user_config.auto_expand}":"true"}
+                    env={k:resolve(v,replacements) for k,v in mcp["env"].items()}
+                    params=StdioServerParameters(command=resolve(mcp["command"],replacements),
+                               args=[resolve(a,replacements) for a in mcp["args"]],
+                               cwd=resolve(mcp["cwd"],replacements),env={**os.environ,**env,"CMOSLAB_OUT":str(out)})
+                    async with stdio_client(params) as (read,write):
+                        async with ClientSession(read,write) as session:
+                            await session.initialize()
+                            tools={t.name for t in (await session.list_tools()).tools}
+                            self.assertIn("cmos_layout_plan",tools)
+                            self.assertIn("cmos_native_schematic_dry_run",tools)
+                            self.assertIn("cmos_gui_observe",tools)
+                            self.assertNotIn("cmos_auto_physical_preview",tools)
+                            spec=json.loads((plugin/"viewer/fixtures/exp1_common_source.json").read_text())
+                            result=await session.call_tool("cmos_layout_plan",{"spec":spec,"output_name":"package"})
+                            self.assertFalse(result.isError)
+                            payload=json.loads(result.content[0].text)
+                            self.assertEqual(payload["verification"]["source_terminal_map"],"EXACT")
+                            self.assertTrue(Path(payload["review"]).exists())
+        asyncio.run(run())

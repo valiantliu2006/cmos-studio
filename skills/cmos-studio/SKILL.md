@@ -51,3 +51,15 @@ description: >-
 - 用户要求开启/显示插件工作台时（还未指定电路亦可）先调用 `cmos_display(action="open")`，这不启动 VM 或计算。
 - 启动调参、GUI、生成报告或主动打开工作台时，若工具返回 `CMOS_DISPLAY_OPEN`，下一步使用 ZCode 官方 Browser Use 打开该完整本地 URL；已有工作台标签应复用并导航到指定视图，没有则新建标签（自动展开右侧面板）。确认实际页面可见后继续任务。不要只在聊天贴出 URL，也不要启动系统浏览器。
 - 没有标记时尊重自动展开关闭设置。主动关闭窗口不停止 VM/计算；不因 status / observe / edit / 轮询而反复抢焦点。若无法使用官方 Browser Use，说明限制，提供手动 URL。详见 `cmos_help(topic="display")`。
+
+## 逐级原理图只读预览（0.7.0）
+
+用户要自动整理现有电路图时，优先获取原始网表/端子连接，以
+`cmos_layout_plan(spec, output_name)` 生成真实求解器的 SVG 与 review.html。
+应传入精确器件名、端子角色、真实网名、边界端口与显式 stages；不要猜测
+原网表或把同名标签解释成物理金属线。每次使用新的 output_name。可按
+display_groups 分图，向用户展示实际 SVG/HTML、端子映射和诊断。没有分级
+输入时只能生成抽象标签图。不要宣称原理图预览已写入 Virtuoso 或物理签核。
+需要准备原始 Virtuoso 工作副本时，只能先用
+`cmos_native_schematic_dry_run` 校验完整真实来源与目标；它不执行任何
+SKILL 或 CAD 写操作，具体输入和未验证项见 docs/NATIVE_SCHEMATIC_DRY_RUN_R4.md。
