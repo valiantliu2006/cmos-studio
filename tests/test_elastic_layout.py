@@ -1,6 +1,14 @@
 import unittest
 from cmoslab.elastic_layout import NetSegment, elastic_plan
-from tests.test_stage_planner import chain
+def chain(n):
+    ds, blocks = [], []
+    for i in range(n):
+        a, b = "n"+str(i), "n"+str(i+1)
+        ds += [{"name":f"M{i}P","kind":"pmos","pins":{"d":b,"g":a,"s":"vdd","b":"vdd"}},
+               {"name":f"M{i}N","kind":"nmos","pins":{"d":b,"g":a,"s":"0","b":"0"}}]
+        blocks.append({"id":f"s{i}","devices":[f"M{i}P",f"M{i}N"],
+                       "inputs":[a],"outputs":[b]})
+    return {"devices":ds,"stages":blocks,"ports":{"inputs":["n0"],"outputs":[f"n{n}"]}}
 
 class ElasticTests(unittest.TestCase):
     def test_interval_attachment(self):
