@@ -10,7 +10,7 @@
         "ref": "main"
       },
       "description": "电路分析、实时调参工作台、可编辑目标与固定参数、Virtuoso 同步界面、逐级原理图预览",
-      "version": "0.7.5",
+      "version": "0.7.6",
       "category": "engineering",
       "tags": [
         "cmos",

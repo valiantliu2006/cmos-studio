@@ -82,5 +82,15 @@ class ReleasePreview(unittest.TestCase):
                             self.assertIn(r3["verification"]["xschem_netlist"],("EXACT","NOT_RUN"))
                             if os.environ.get("CMOSLAB_TEST_XSCHEM"):
                                 self.assertEqual(r3["verification"]["xschem_netlist"],"EXACT")
+                            from test_hierarchical_draw import ARGS
+                            frozen=json.loads((await session.call_tool('cmos_hierarchy_prepare',ARGS)).content[0].text)
+                            ctx={'expected_source_sha256':frozen['source_sha256'],'output_name':'hierarchy'}
+                            drawn=json.loads((await session.call_tool('cmos_hierarchy_draw',{**ARGS,**ctx})).content[0].text)
+                            self.assertEqual(drawn['cell_views']['top']['template'],'conventional_clock_chain')
+                            self.assertTrue(Path(drawn['files']['selected']).is_file())
+                            if os.environ.get('CMOSLAB_TEST_XSCHEM'):
+                                self.assertEqual(drawn['expanded_preview']['verification']['xschem_netlist'],'EXACT')
+                            checked=json.loads((await session.call_tool('cmos_hierarchy_compare_spice',{**ctx,'readback':frozen['hierarchy']['native_netlist']})).content[0].text)
+                            self.assertEqual(checked['comparison'],'EXACT_HIERARCHICAL_SPICE')
                             self.assertTrue(result2["conventional_audit"]["all_boundary_ports_wired"])
         asyncio.run(run())

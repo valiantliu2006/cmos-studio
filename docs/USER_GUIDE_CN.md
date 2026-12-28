@@ -1,6 +1,6 @@
 # CMOS Studio 使用手册
 
-**适用版本：0.7.5**　｜　**适用环境：Windows 本地 ZCode + VMware Workstation + Linux X11 + Cadence Virtuoso/Spectre**
+**适用版本：0.7.6**　｜　**适用环境：Windows 本地 ZCode + VMware Workstation + Linux X11 + Cadence Virtuoso/Spectre**
 
 CMOS Studio 是聊天驱动的模拟电路设计与调参插件。AI 通过 MCP 调用计算引擎及 VMware 通道，工作台负责显示真实截图、迭代过程、约束和分析报告。插件不包含 Cadence 软件、许可证或 PDK。首次配置完成后，日常使用通常只需开启虚拟机、登录桌面，然后在 ZCode 聊天中下达任务。
 
@@ -9,7 +9,7 @@ CMOS Studio 是聊天驱动的模拟电路设计与调参插件。AI 通过 MCP 
 如果此前已经能够使用 CMOS Studio 运行 Spectre，**先保留现有配置，不必重装 Python、VMware 或 PDK**。
 
 1. 在 VMware Workstation 中打开运行 Cadence 的虚拟机，使用配置里的普通 Linux 用户登录桌面，解除锁屏。建议先手动打开 Virtuoso，并打开一个测试电路。
-2. 在 ZCode 打开此前的本地工作区（须能读取原有的 `config/cadence.local.json`）。确认插件为 0.7.5，已启用官方「浏览器操作」/ Browser Use 及设置中的内置浏览器控制。更新插件或设置后，新开任务。
+2. 在 ZCode 打开此前的本地工作区（须能读取原有的 `config/cadence.local.json`）。确认插件为 0.7.6，已启用官方「浏览器操作」/ Browser Use 及设置中的内置浏览器控制。更新插件或设置后，新开任务。
 3. 在聊天中发送下列指令：
 
 > 使用 CMOS Studio，先调用 cmos_status 检查本机环境及 VMware Tools，再调用 cmos_gui_control(action="start") 启动 Virtuoso 实时显示。调用 cmos_gui_observe 获取真实画面。使用官方 Browser Use 打开 CMOS_DISPLAY_OPEN 返回的完整本地 URL，确认右侧工作台已显示 Virtuoso。先只观察，不修改电路。如果某一步失败，请说明是哪一步及错误信息，不要猜测或反复重试。
@@ -211,7 +211,7 @@ CMOS_DISPLAY_OPEN: http://127.0.0.1:<随机端口>/s/<会话令牌>/#virtuoso
 2. 如果助手返回了 URL 却没有打开右栏：点击 ZCode 右上角侧栏按钮，添加「浏览器」标签，把真实 URL 粘贴到地址栏。这样可绕过自动展开问题继续使用。确保当前任务在前台。
 3. 如果手动打开也失败：在同一会话重新调用 `cmos_display(open)`，因为端口和令牌是针对当前 MCP 进程的；旧会话退出、重启或 /reload 后，旧 URL 可能失效。如果 ZCode 运行于 SSH/WSL/远程环境，localhost 所在机器可能不同，建议先在本机 Windows 工作区验证，当前版未承诺远程工作区可直接访问。
 4. 如果只显示首页或“等待 Virtuoso”：显示已连接，但 GUI 服务尚未启动，继续调用 `cmos_gui_control(action="start")` 和 `cmos_gui_observe()`。
-5. 如果找不到 cmos_display：确认 0.7.5 已安装、MCP 连接正常、新会话已加载该工具；如果 Browser Use 找不到，检查官方插件开关、内置浏览器控制及工具搜索设置。
+5. 如果找不到 cmos_display：确认 0.7.6 已安装、MCP 连接正常、新会话已加载该工具；如果 Browser Use 找不到，检查官方插件开关、内置浏览器控制及工具搜索设置。
 
 退出浏览器标签不等于结束优化或 VM。要关闭统一展示服务而保留任务，用 `cmos_display(action="close")`；再次打开用 `/workbench`。要停止 GUI 轮询，用 `cmos_gui_control(action="stop")`。要停止调参则用 `cmos_tune_control(action="stop")`。这些工具不会关闭虚拟机。
 
@@ -363,7 +363,7 @@ AI 先读取当前 revision，再调用 `cmos_tune_edit(revision=实际版本, g
 
 ### 市场不显示更新
 
-先在 ZCode 市场源面板刷新 cmos-studio-market；检查源是否为 GitHub repo 而非本地 ZIP 路径。0.7.5 根目录市场清单指定实际在线 GitHub 源，支持 GitHub 仓库简写 valiantliu2006/cmos-studio，也支持原始 JSON URL https://raw.githubusercontent.com/valiantliu2006/cmos-studio/main/marketplace.json。保持同名市场，不要卸载清空插件数据来刷新。新版本安装后新开会话。
+先在 ZCode 市场源面板刷新 cmos-studio-market；检查源是否为 GitHub repo 而非本地 ZIP 路径。0.7.6 根目录市场清单指定实际在线 GitHub 源，支持 GitHub 仓库简写 valiantliu2006/cmos-studio，也支持原始 JSON URL https://raw.githubusercontent.com/valiantliu2006/cmos-studio/main/marketplace.json。保持同名市场，不要卸载清空插件数据来刷新。新版本安装后新开会话。
 
 ## 从设计需求直接自动绘制原理图
 参见 [R10 网表先行工作流](NETLIST_FIRST_R10.md)。新功能先冻结电气网表，再生成真实可编辑 Xschem 原理图，若本机有 Xschem 自动读回核对。实际 Virtuoso 请使用成熟原生 SpiceIn 导入器；准备文件和VM暂存不代表原生导入成功。
