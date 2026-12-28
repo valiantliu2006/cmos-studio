@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CMOS Studio · Stage Layout Inspector</title>
+<style>
+:root{color-scheme:dark;--bg:#0c1423;--panel:#142238;--edge:#31455f;--ink:#e7efff;--muted:#9db1ce;--accent:#67d5bd;--bad:#ff8b94}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px system-ui,sans-serif}header{padding:15px 22px;border-bottom:1px solid var(--edge);display:flex;gap:16px;align-items:center;flex-wrap:wrap}header strong{font-size:19px}small,.muted{color:var(--muted)}button,select,input{background:#20334e;border:1px solid #456080;border-radius:7px;color:var(--ink);padding:8px;cursor:pointer}button:hover{border-color:var(--accent)}main{display:grid;grid-template-columns:330px minmax(0,1fr);height:calc(100vh - 66px)}aside{border-right:1px solid var(--edge);padding:15px;overflow:auto}section{background:var(--panel);border:1px solid var(--edge);border-radius:10px;padding:12px;margin-bottom:12px}h3{margin:0 0 10px;font-size:14px}textarea{width:100%;height:230px;resize:vertical;background:#0b1728;color:#e7efff;border:1px solid #456080;border-radius:7px;padding:9px;font:12px/1.5 monospace}label{display:block;margin:8px 0;color:var(--muted)}label input{width:75px;margin-left:8px}.actions{display:flex;flex-wrap:wrap;gap:7px}.work{display:flex;flex-direction:column;min-width:0}.stats{display:flex;gap:8px;padding:12px;flex-wrap:wrap}.stat{border:1px solid var(--edge);border-radius:8px;padding:9px 13px;background:var(--panel);min-width:120px}.stat b{display:block;font-size:19px}.canvas{flex:1;overflow:auto;background-color:#0d192a;background-image:linear-gradient(#ffffff08 1px,transparent 1px),linear-gradient(90deg,#ffffff08 1px,transparent 1px);background-size:25px 25px}svg{display:block;min-width:100%;height:auto;touch-action:none}svg text{font:12px system-ui,sans-serif;fill:#dce8ff;pointer-events:none}.stage{fill:#172b43;stroke:#6b89ab;stroke-width:2;cursor:ns-resize}.stage:hover{stroke:#67d5bd}.mos{fill:#233e5c;stroke:#a3bad8}.port{fill:#67d5bd}.wire{fill:none;stroke:#7ab7ff;stroke-width:2.5}.feedback{stroke:#f6ba6d;stroke-dasharray:7 4}.collision{stroke:#ff5366!important;stroke-width:5}.legend{padding:10px 15px;border-top:1px solid var(--edge);color:var(--muted)}pre{white-space:pre-wrap;font-size:12px;max-height:170px;overflow:auto;color:#cbd9ef}#status{color:var(--accent)}@media(max-width:850px){main{grid-template-columns:1fr;height:auto}aside{border-right:0}.canvas{min-height:500px}}
+</style></head><body>
+<header><strong>CMOS Studio / 逐级布局观察器</strong><small>弹性网段 · 高度调整 · 交叉诊断 · 原理图级模拟</small><span id="status">准备就绪</span></header>
+<main><aside>
+<section><h3>测试电路</h3><select id="sample"><option value="chain">多级反相器</option><option value="fanout">扇出 / 跨级连接</option><option value="feedback">双级反馈</option><option value="long">长距离反馈标签</option><option value="custom">自定义 JSON</option></select>
+<label>反相器级数 <input id="count" type="number" min="2" max="60" value="8"></label>
+<label>高度优化轮数 <input id="iterations" type="number" min="0" max="150" value="24"></label>
+<div class="actions"><button id="build">生成布局</button><button id="optimize">优化高度</button><button id="reset">重置高度</button></div>
+</section>
+<section><h3>视图选项</h3><label><input id="labels" type="checkbox" checked> 显示网络标签</label><label><input id="devices" type="checkbox" checked> 显示级内器件</label><label><input id="showRoutes" type="checkbox" checked> 显示级间连线</label><label>缩放 <input id="zoom" type="range" min="50" max="180" value="100"></label></section>
+<section><h3>输入 / 输出</h3><textarea id="json" spellcheck="false" aria-label="电路 JSON"></textarea><div class="actions"><button id="apply">应用 JSON</button><button id="exportSvg">导出 SVG</button><button id="exportJson">导出布局 JSON</button></div></section>
+<section><h3>诊断信息</h3><pre id="diagnostics"></pre><small>红色表示实际线段交叉或接触风险；同一网络的重合不计入不同网络冲突。交叉检查不等于 DRC。</small></section>
+</aside><div class="work"><div class="stats"><div class="stat">级数<b id="stageStat">—</b></div><div class="stat">网络数<b id="netStat">—</b></div><div class="stat">跨网交叉<b id="crossStat">—</b></div><div class="stat">线段长度<b id="lengthStat">—</b></div><div class="stat">标签连接<b id="labelStat">—</b></div></div><div class="canvas" id="viewport"><svg id="drawing" xmlns="http://www.w3.org/2000/svg"></svg></div><div class="legend">蓝色：相邻级连接　橙色虚线：反馈　绿色：弹性网段　红色：跨网交叉　拖动级的背景框可调整高度。长距离反馈以同名标签表示。</div></div></main>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+const NS='http://www.w3.org/2000/svg';
+let spec,centers={},baseline={},geometry=null,drag=null;
+function sample(type,n){
+  const stages=[],devices=[];
+  for(let i=0;i<n;i++){
+    const a='n'+i,b='n'+(i+1),id='S'+i;
+    devices.push({name:'P'+i,kind:'pmos',pins:{g:a,d:b,s:'VDD',b:'VDD'}},{name:'N'+i,kind:'nmos',pins:{g:a,d:b,s:'GND',b:'GND'}});
+    stages.push({id,devices:['P'+i,'N'+i],inputs:[a],outputs:[b]});
+  }
+  if(type==='fanout'){stages[n-1].inputs.push('n1');devices.push({name:'RF',kind:'r',pins:{a:'n1',b:'n'+n}});stages[n-1].devices.push('RF')}
+  if(type==='feedback'||type==='long'){
+    const target=type==='feedback'?Math.max(0,n-2):0;
+    const net='n'+n;
+    stages[target].inputs.push(net);
+    devices.push({name:'FB',kind:'r',pins:{a:net,b:'n'+target}});
+    stages[target].devices.push('FB');
+  }
+  return {devices,stages,ports:{inputs:['n0'],outputs:['n'+n],power:['VDD'],ground:['GND']}};
+}
+function validate(s){
+  if(!s||!Array.isArray(s.stages)||!s.stages.length||!Array.isArray(s.devices))throw Error('必须包含 stages 和 devices 数组');
+  const seen=new Set(),owned=new Set(),dev=new Map(s.devices.map(d=>[d.name,d]));
+  if(dev.size!==s.devices.length)throw Error('元件名称重复');
+  const produced=new Map(),consumed=new Map();
+  for(const st of s.stages){
+    if(!st.id||seen.has(st.id))throw Error('级 ID 为空或重复');seen.add(st.id);
+    const nets=new Set();
+    for(const name of st.devices||[]){if(!dev.has(name)||owned.has(name))throw Error('元件未定义或重复归属: '+name);owned.add(name);Object.values(dev.get(name).pins||{}).forEach(n=>nets.add(n))}
+    for(const n of st.inputs||[]){if(!nets.has(n))throw Error(st.id+' 输入网络不在级内网表: '+n);if(!consumed.has(n))consumed.set(n,[]);consumed.get(n).push(st.id)}
+    for(const n of st.outputs||[]){if(!nets.has(n))throw Error(st.id+' 输出网络不在级内网表: '+n);if(produced.has(n))throw Error('多重驱动需要人工定义: '+n);produced.set(n,st.id)}
+  }
+  if(owned.size!==dev.size)throw Error('存在未分配到级的元件');
+  return {produced,consumed};
+}
+function build(){
+  const n=Math.max(2,Math.min(60,Number($('count').value)||8)),type=$('sample').value;
+  if(type!=='custom')$('json').value=JSON.stringify(sample(type,n),null,2);
+  apply();
+}
+function apply(){
+  try{spec=JSON.parse($('json').value);validate(spec);centers={};spec.stages.forEach((s,i)=>centers[s.id]=180+(i%4)*75);baseline={...centers};render();$('status').textContent='布局已生成'}catch(e){$('status').textContent='错误: '+e.message;$('diagnostics').textContent=String(e.stack||e)}
+}
+function connections(){
+  const {produced,consumed}=validate(spec),links=[];
+  for(const [net,a] of produced)for(const b of consumed.get(net)||[])if(a!==b)links.push({net,a,b,ia:spec.stages.findIndex(s=>s.id===a),ib:spec.stages.findIndex(s=>s.id===b)});
+  return links;
+}
+function optimize(){
+  if(!spec)return;
+  const links=connections().filter(l=>Math.abs(l.ia-l.ib)<=1),base={...baseline};
+  const steps=Math.min(150,Math.max(0,Number($('iterations').value)||0));
+  for(let t=0;t<steps;t++){
+    const acc={};Object.keys(centers).forEach(id=>acc[id]=[]);
+    links.forEach(l=>{acc[l.a].push(centers[l.b]);acc[l.b].push(centers[l.a])});
+    const next={};
+    for(const id in centers){const a=acc[id],goal=(a.reduce((x,y)=>x+y,0)+0.8*base[id])/(a.length+0.8);next[id]=Math.max(110,Math.min(700,0.55*centers[id]+0.45*goal))}
+    centers=next;
+  }
+  render();
+}
+function make(tag,attrs={},text){
+  const e=document.createElementNS(NS,tag);
+  for(const [k,v] of Object.entries(attrs))e.setAttribute(k,String(v));
+  if(text!==undefined)e.textContent=String(text);
+  return e;
+}
+function lineSegments(points,net){const seg=[];for(let i=1;i<points.length;i++)if(points[i-1][0]!==points[i][0]||points[i-1][1]!==points[i][1])seg.push({a:points[i-1],b:points[i],net});return seg}
+function intersection(s,t){
+  if(s.net===t.net)return null;
+  const [a,b,c,d]=[s.a,s.b,t.a,t.b];
+  const orient=(p,q,r)=>(q[0]-p[0])*(r[1]-p[1])-(q[1]-p[1])*(r[0]-p[0]);
+  const o1=orient(a,b,c),o2=orient(a,b,d),o3=orient(c,d,a),o4=orient(c,d,b);
+  if(o1===0&&o2===0&&o3===0&&o4===0){
+    const xlo=Math.max(Math.min(a[0],b[0]),Math.min(c[0],d[0]));
+    const xhi=Math.min(Math.max(a[0],b[0]),Math.max(c[0],d[0]));
+    const ylo=Math.max(Math.min(a[1],b[1]),Math.min(c[1],d[1]));
+    const yhi=Math.min(Math.max(a[1],b[1]),Math.max(c[1],d[1]));
+    return xlo<=xhi&&ylo<=yhi?[(xlo+xhi)/2,(ylo+yhi)/2]:null;
+  }
+  if(o1*o2>0||o3*o4>0)return null;
+  const den=(a[0]-b[0])*(c[1]-d[1])-(a[1]-b[1])*(c[0]-d[0]);
+  if(!den)return null;
+  const det=(p,q)=>p[0]*q[1]-p[1]*q[0];
+  return [(det(a,b)*(c[0]-d[0])-(a[0]-b[0])*det(c,d))/den,(det(a,b)*(c[1]-d[1])-(a[1]-b[1])*det(c,d))/den];
+}
+function render(){
+  if(!spec)return;
+  const svg=$('drawing');svg.replaceChildren();
+  const W=Math.max(900,260+spec.stages.length*220),H=920;
+  svg.setAttribute('viewBox','0 0 '+W+' '+H);svg.style.width=(W*Number($('zoom').value)/100)+'px';
+  const stageMap=new Map(),term=new Map(),routes=[],allSegments=[],feedbackLabels=[];
+  spec.stages.forEach((s,i)=>{
+    const x=140+i*220,y=centers[s.id];
+    stageMap.set(s.id,{x,y,i});
+    const g=make('g',{'data-stage':s.id});
+    g.append(make('rect',{x:x-62,y:y-72,width:124,height:144,rx:12,class:'stage'}));
+    g.append(make('text',{x:x-38,y:y-50},s.id));
+    if($('devices').checked){
+      const ds=s.devices||[];
+      ds.forEach((name,k)=>{const yy=y-24+k*24;g.append(make('rect',{x:x-35,y:yy-13,width:70,height:20,rx:4,class:'mos'}));g.append(make('text',{x:x-29,y:yy+1},name))});
+    }
+    [['in',s.inputs||[],x-88],['out',s.outputs||[],x+88]].forEach(([side,nets,px])=>{
+      nets.forEach((net,k)=>{
+        const py=y+(k-(nets.length-1)/2)*38;
+        const key=s.id+'|'+side+'|'+net;
+        term.set(key,[px,py]);
+        g.append(make('line',{x1:px,y1:py-12,x2:px,y2:py+12,stroke:'#67d5bd','stroke-width':5,'stroke-linecap':'round'}));
+        if($('labels').checked)g.append(make('text',{x:px+(side==='in'?-8:8),y:py-18,'text-anchor':side==='in'?'end':'start'},net));
+      });
+    });
+    svg.append(g);
+  });
+  const links=connections();
+  links.forEach((l,i)=>{
+    const p=term.get(l.a+'|out|'+l.net),q=term.get(l.b+'|in|'+l.net);
+    if(!p||!q)return;
+    const long=Math.abs(l.ia-l.ib)>1;
+    if(long){feedbackLabels.push({net:l.net,from:l.a,to:l.b});return}
+    const mid=(p[0]+q[0])/2;
+    const points=[p,[mid,p[1]],[mid,q[1]],q];
+    const route={...l,points,segments:lineSegments(points,l.net)};
+    routes.push(route);allSegments.push(...route.segments);
+    if($('showRoutes').checked)svg.insertBefore(make('polyline',{points:points.map(p=>p.join(',')).join(' '),class:'wire'+(l.ib<l.ia?' feedback':'')}),svg.firstChild);
+  });
+  const crosses=[];
+  for(let i=0;i<allSegments.length;i++)for(let j=i+1;j<allSegments.length;j++){
+    const p=intersection(allSegments[i],allSegments[j]);
+    if(p)crosses.push({at:p,a:allSegments[i].net,b:allSegments[j].net});
+  }
+  if($('showRoutes').checked)crosses.forEach(c=>svg.append(make('circle',{cx:c.at[0],cy:c.at[1],r:6,fill:'#ff5366'})));
+  feedbackLabels.forEach((l,i)=>{
+    const a=stageMap.get(l.from),b=stageMap.get(l.to);
+    const y=55+i*25;
+    svg.append(make('text',{x:a.x+55,y,fill:'#f6ba6d'},l.net+' : OUT'));
+    svg.append(make('text',{x:b.x-45,y:y+16,fill:'#f6ba6d'},l.net+' : IN'));
+  });
+  const length=allSegments.reduce((s,e)=>s+Math.abs(e.a[0]-e.b[0])+Math.abs(e.a[1]-e.b[1]),0);
+  $('stageStat').textContent=spec.stages.length;
+  $('netStat').textContent=new Set(spec.devices.flatMap(d=>Object.values(d.pins||{}))).size;
+  $('crossStat').textContent=crosses.length;
+  $('lengthStat').textContent=Math.round(length);
+  $('labelStat').textContent=feedbackLabels.length;
+  $('diagnostics').textContent=JSON.stringify({crossings:crosses.slice(0,20),labelConnections:feedbackLabels,notice:'未执行 Virtuoso DRC/LVS/PEX；未验证器件内部几何及金属层规则'},null,2);
+  geometry={stageCenters:{...centers},connections:links,polylineRoutes:routes,feedbackLabels,crossings:crosses,totalManhattanLength:length,verification:{geometricCrossingsChecked:'interstage polylines only',DRC:'NOT_RUN',LVS:'NOT_RUN',PEX:'NOT_RUN'}};
+}
+function download(name,data,type){const blob=new Blob([data],{type}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
+$('sample').addEventListener('change',build);$('build').onclick=build;$('apply').onclick=apply;$('optimize').onclick=optimize;$('reset').onclick=()=>{centers={...baseline};render()};
+['labels','devices','showRoutes','zoom'].forEach(id=>$(id).addEventListener('input',render));
+$('exportSvg').onclick=()=>download('stage-layout.svg',new XMLSerializer().serializeToString($('drawing')),'image/svg+xml');
+$('exportJson').onclick=()=>download('stage-layout.json',JSON.stringify({input:spec,output:geometry},null,2),'application/json');
+$('drawing').addEventListener('pointerdown',e=>{const rect=e.target.closest('[data-stage]');if(!rect)return;drag={id:rect.getAttribute('data-stage'),y:e.clientY,origin:centers[rect.getAttribute('data-stage')]};$('drawing').setPointerCapture(e.pointerId)});
+$('drawing').addEventListener('pointermove',e=>{if(!drag)return;const scale=$('drawing').getBoundingClientRect().width/Number($('drawing').viewBox.baseVal.width);centers[drag.id]=Math.max(100,Math.min(750,drag.origin+(e.clientY-drag.y)/scale));render()});
+$('drawing').addEventListener('pointerup',()=>{drag=null});$('drawing').addEventListener('pointercancel',()=>{drag=null});
+build();
+</script></body></html>
