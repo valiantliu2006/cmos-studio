@@ -1,4 +1,4 @@
-# CMOS Studio 0.7.8
+# CMOS Studio 0.7.9
 
 在 ZCode 中更新 `valiantliu2006/cmos-studio` 市场并新开会话。用 `cmos_status` 检查运行中的版本，输入 `/course all` 或让助手读取 `cmos_help(topic="course")` 执行课程任务。详见[课程流程](skills/cmos-studio/references/course.md)。
 
@@ -162,3 +162,6 @@ MCP 调用的离线验证；并未实际运行 ZCode 宿主。GUI 输入现在�
 
 ## 0.7.8：真正可编辑的 Xschem 层次电路
 保留 0.7.7 的课程自动工作流、选型、调参回填、波形测量。在确认层次网表后复用实际 Xschem Make Symbol 生成子单元及真实原生层次图，并运行独立层次 SPICE 电气回读。原生导入仍优先真实 Virtuoso/SpiceIn、需 PDK 与本机证据。见 [R12](docs/NETLIST_FIRST_R12.md)。
+
+## 0.7.9：从自动设计直接派生可核验层次工程
+新建 DFF 和分频器在唯一拓扑识别后自动生成 INV/TG/CLKBUF/主从 DFF 层次，严格证明原候选每个器件、模型、尺寸和端子、每条网络的可逆映射，使用已安装 Xschem 实际生成可编辑层次图。保留原平坦 DUT、调参和课程 /course all；实际 Virtuoso 新工作库暂存需双摘要、真映射、实际原生回读。见 [R13](docs/NETLIST_FIRST_R13.md)。

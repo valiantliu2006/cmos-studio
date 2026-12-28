@@ -240,7 +240,7 @@ def cmos_design(request: str, family: str = "auto", supply_v: float | None = Non
                 search: str = "de", n_scan: int = 24, candidate: dict | None = None, values: dict | None = None) -> str:
     """仅凭设计要求选型、检查并冻结电路、生成图与报告。输入 request，无需用户提供网表和坐标。
     先读 cmos_help('design')，支持模拟自动调参与数字开关逻辑检查。使用 SI 单位和结构化约束。
-    非内置电路由助手拟定候选，custom 仅检查连通性。保留已有层次网表时使用 cmos_hierarchy_prepare。"""
+    非内置电路由助手拟定候选，custom 仅检查连通性。新建 DFF/二分频器在唯一拓扑识别及原平坦网表完全等价时自动派生层次工程。保留已有层次网表时使用 cmos_hierarchy_prepare。"""
     from cmoslab.design import design
     result=design(request,family=family,supply_v=supply_v,load_ohm=load_ohm,
                   load_f=load_f,frequency_hz=frequency_hz,goals=goals,search=search,
@@ -573,6 +573,41 @@ def cmos_hierarchy_compare_spice(output_name: str, expected_source_sha256: str, 
         _,frozen=_load_confirmed_hierarchy(output_name,expected_source_sha256)
         return json.dumps(compare_native_spice(frozen,readback),ensure_ascii=False,indent=2)
     except (ValueError,TypeError,KeyError,OSError) as ex:return f"Hierarchy readback rejected: {ex}"
+
+
+@mcp.tool()
+def cmos_design_hierarchy_stage_guest(directory: str, expected_flat_sha256: str, expected_hierarchy_source_sha256: str) -> str:
+    """Stage the auto-derived hierarchy of one cmos_design/cmos_course output.
+    directory is the generated designs directory within CMOSLAB_OUT (relative
+    or absolute), not an arbitrary netlist. Re-derive all source identities,
+    both hashes and the complete flat-to-hierarchy proof; copy only verified
+    selected cells/mapping into a fresh guest folder. Actual SpiceIn/CDF/PDK
+    import and schCheck on a disposable library remain separate real GUI steps.
+    """
+    import json
+    from cmoslab.derive_hierarchy import load_design_hierarchy
+    from cmoslab.hierarchical_draw import stage_guest
+    from cmoslab.vmware import Vmware,VmError
+    try:
+        dst,frozen=load_design_hierarchy(os.environ["CMOSLAB_OUT"],directory,expected_flat_sha256,expected_hierarchy_source_sha256)
+        return json.dumps(stage_guest(Vmware(),frozen,dst/"selected_hierarchy.sp",dst/"mapping_request.json"),ensure_ascii=False,indent=2)
+    except (ValueError,TypeError,KeyError,OSError,VmError) as ex:return f"Derived hierarchy staging rejected: {ex}"
+
+
+@mcp.tool()
+def cmos_design_hierarchy_compare_spice(directory: str, expected_flat_sha256: str, expected_hierarchy_source_sha256: str, readback: str) -> str:
+    """Verify an actual exported hierarchical SPICE readback with PININFO.
+    Revalidate both generated source digests and original-flat graph proof;
+    compare cell ports/directions, primitive pins/models/values and child
+    bindings/defaults. The caller text alone is not native provenance.
+    """
+    import json
+    from cmoslab.derive_hierarchy import load_design_hierarchy
+    from cmoslab.hierarchical_draw import compare_native_spice
+    try:
+        _,frozen=load_design_hierarchy(os.environ["CMOSLAB_OUT"],directory,expected_flat_sha256,expected_hierarchy_source_sha256)
+        return json.dumps(compare_native_spice(frozen,readback),ensure_ascii=False,indent=2)
+    except (ValueError,TypeError,KeyError,OSError) as ex:return f"Derived hierarchy readback rejected: {ex}"
 
 
 @mcp.tool()

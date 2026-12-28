@@ -27,3 +27,7 @@
 将稳态原始波形按同一时间轴导出为工作区 CSV，表头为 `time_s,vin_v,vout_v,icore_a`，电流可省略。电流以流入核心为正，使用 SI 单位，时间严格递增。调用 `cmos_divider_measure(path=相对工作区的路径,start_s=实际稳态起点,vdd_v=1.8)`。舍去启动过程，建议保留至少 20 个输出周期。工具按阈值线性插值、逐周期检查、计算最大 10% 至 90% 边沿及整数周期的核心平均输入功率。电源须恒定。1% 判据只用于初筛，仍要检查毛刺、相位漂移、丢周期和幅值。edge_resolution_ok 为假时缩小最大仿真步长重跑。按手册确认 T 的含义，注明使用哪个周期。平均功率不得自动当作扣除静态后的动态功耗。
 
 按实验分别写可编辑报告和 PDF，附器件参数、推导、仿真条件、带坐标和标记的波形、指标对照、权衡、误差分析及剩余问题。单列报告索引和原始证据清单，核查图表、单位、路径与引用。未验证项保留“待验证”及下一步，不伪造图或数值。最终只汇报文件位置、关键结果、未满足的要求和不可绕过的环境缺口，不自动对外提交。
+
+### 新建 DFF / 二分频器的自动层次设计（R13）
+
+新建候选仍用 `cmos_design` 或 `/course all`。若 `hierarchy.proof.comparison=EXACT_ORIGINAL_FLAT_GRAPH`，自动派生的 INV/TG/CLKBUF/DFF 层次保持原确认平坦候选的实际器件、尺寸、模型、端子及网的双向一一映射，无需手写网表、排布或再次提交图形 JSON。`hierarchy` 中原生 Xschem 读回 EXACT 不是实际 Virtuoso 或真实性能；未找到 Xschem 为 NOT_RUN。真实 Virtuoso 新工作库若从本轮新候选开始：将设计结果 `files['design.json']` 的父目录传给 `cmos_design_hierarchy_stage_guest`，`expected_flat_sha256` 和 `expected_hierarchy_source_sha256` 分别取 `hierarchy.proof.flat_source_sha256`、`hierarchy.proof.hierarchy_source_sha256`，实际导入及原生回读同前；回读比较用 `cmos_design_hierarchy_compare_spice` 并携带同一双摘要与实际文本。若派生或回读失败，保留原平坦候选并说明缺项，勿冒充已通过。已有真实成功工程依然优先恢复原层次/原网表，不用新模板覆盖。

@@ -49,6 +49,11 @@ class LabTests(unittest.TestCase):
             for name in j["files"].values():
                 self.assertTrue((Path(r["directory"])/name).is_file())
         self.assertEqual(Path(r["review"]).read_text().count("data:image/svg+xml"),3)
+        div=next(x for x in manifest['cases'] if x['family']=='div2')
+        self.assertEqual(div['hierarchy']['proof']['comparison'],'EXACT_ORIGINAL_FLAT_GRAPH')
+        self.assertEqual(div['hierarchy']['proof']['terminal_count'],96)
+        self.assertTrue((Path(r['directory'])/div['files']['hierarchy_equivalence.json']).is_file())
+
 
     def save_wave(self,ratio=2,current=True):
         t=np.arange(40000)*1e-12

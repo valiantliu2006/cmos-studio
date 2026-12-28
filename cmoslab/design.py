@@ -167,6 +167,11 @@ def _page(req,d,svg,sheets):
         note+=" 当前为通用排布，请复核图面。"
     if d["verification"]["xschem_netlist"]=="NOT_RUN":
         note+=" 当前环境尚未执行 Xschem 回读。"
+    if d.get("hierarchy"):
+        hs=d["hierarchy"]["status"]
+        if hs=="EXACT_NATIVE_XSCHEM_HIERARCHY":note+=" 已自动派生并逐器件、网络、参数核验可编辑 Xschem 层次工程；见 derived_hierarchy，真实 Virtuoso 仍未验收。"
+        elif hs=="EXACT_FLAT_GRAPH_NATIVE_NOT_RUN":note+=" 层次网表与原候选逐端子一致，独立原生层次回读尚未运行；见 derived_hierarchy。"
+        else:note+=" 层次生成或回读未通过，保留已确认平坦电路："+hs
     for dev in d["spec"]["devices"]:
         p=dev["reference_params"]
         val=("W "+eng(p["w"],"m")+"   L "+eng(p["l"],"m")) if "w" in p else eng(
@@ -280,6 +285,17 @@ def design(request, *, family="auto", supply_v=None, load_ohm=None, load_f=None,
     svg=Path(exported["files"]["svg"]).read_text(encoding="utf-8")
     d["verification"]=dict(**exported["verification"],source_terminals=len(result["source_terminals"]),
                            source_sha256=exported["source_sha256"],template=result["presentation_template"])
+    hierarchy_files={}
+    if d["family"] in ("dff","div2"):
+        from .derive_hierarchy import export_design_hierarchy
+        try:
+            derived=export_design_hierarchy(frozen,d["family"],path/"derived_hierarchy")
+            hierarchy_files=derived.pop("files",{})
+            d["hierarchy"]=derived
+        except (ValueError,ArithmeticError,OSError,RuntimeError) as exc:
+            # Preserve the independently confirmed flat design. Do not
+            # publish partial native hierarchy artifacts as an accepted sidecar.
+            d["hierarchy"]={"status":"DERIVATION_FAILED","reason":str(exc)[:400],"native_virtuoso":"NOT_RUN"}
     sheets={}
     files={"design.sp":d["netlist"],"core.sp":core}
     if d["family"] in ("div2","dff"):
@@ -294,7 +310,7 @@ def design(request, *, family="auto", supply_v=None, load_ohm=None, load_f=None,
     for filename,value in files.items():
         (path/filename).write_text(value,encoding="utf-8")
     return sanitize(dict(requirements=req,family=d["family"],check=d["check"],verification=d["verification"],
-                  parameters=d["parameters"],files={**{n:str(path/n) for n in files},**{Path(v).name:v for v in exported["files"].values()}}))
+                  parameters=d["parameters"],hierarchy=d.get("hierarchy"),files={**{n:str(path/n) for n in files},**{Path(v).name:v for v in exported["files"].values()},**hierarchy_files}))
 
 
 if __name__=="__main__":

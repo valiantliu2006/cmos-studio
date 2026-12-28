@@ -31,3 +31,7 @@ cmos_design(request="设计 1.8 V 下降沿二分频器，输入 2.8 GHz、50 Ω
 - design.sp 保留插件变量与测试环境，core.sp 是确认后的子电路。二分频另有 rf_bench.sp，运行前必须提供匹配模型。
 - confirmed 目录保存原始确认数据、SVG、可编辑的 schematic.sch、端子记录和回读状态。design.json 保存所选方案、初始值、候选比较和参数历史。
 - 所有结果写入独立目录。示例和调参均在本机进行，不自动操作虚拟机或上传电路。
+
+### DFF/二分频器自动层次化（0.7.9）
+
+`cmos_design` 从已确认新候选自动判别唯一 TG 主从锁存链和时钟缓冲，并证明可逆源实例及电气网络映射。得到 `hierarchy` 结果与 `hierarchy.sp`、`hierarchy_equivalence.json`，已安装 Xschem 时还获得真实可编辑 `.sch/.sym` 工程及独立层次回读。平坦 DUT、测试台、尺寸和调参结果保持不变。按 `cmos_help('course')` 的 R13 步骤对新候选真实暂存与比对；实际 Virtuoso 和 PDK 仍待本机证据。已有原始成功电路不适用新模板替换。

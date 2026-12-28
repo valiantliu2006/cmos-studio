@@ -72,6 +72,16 @@ class DesignTests(unittest.TestCase):
         self.assertEqual(r["verification"]["source_terminals"],96)
         self.assertEqual(r["requirements"]["frequency_hz"],2.8e9)
         self.assertTrue({"clock.svg","master.svg","slave.svg","rf_bench.sp"}<=r["files"].keys())
+        self.assertEqual(r["hierarchy"]["proof"]["comparison"],"EXACT_ORIGINAL_FLAT_GRAPH")
+        self.assertEqual(r["hierarchy"]["proof"]["source_primitive_count"],24)
+        self.assertEqual(r["hierarchy"]["proof"]["terminal_count"],96)
+        self.assertTrue(Path(r["files"]["hierarchy.sp"]).is_file())
+        self.assertTrue(Path(r["files"]["hierarchy_equivalence.json"]).is_file())
+        import os
+        if os.environ.get("CMOSLAB_TEST_XSCHEM"):
+            self.assertEqual(r["hierarchy"]["status"],"EXACT_NATIVE_XSCHEM_HIERARCHY")
+            self.assertTrue(Path(r["files"]["hierarchy_top.sch"]).is_file())
+
 
     def test_custom_candidate(self):
         spec=dict(ports=dict(inputs=["a"],outputs=["y"],power=["vdd"],ground=["0"]),

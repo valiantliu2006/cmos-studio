@@ -113,5 +113,22 @@ class ReleasePreview(unittest.TestCase):
                                 self.assertTrue(Path(drawn['files']['native_xschem_top']).is_file())
                             checked=json.loads((await session.call_tool('cmos_hierarchy_compare_spice',{**ctx,'readback':frozen['hierarchy']['native_netlist']})).content[0].text)
                             self.assertEqual(checked['comparison'],'EXACT_HIERARCHICAL_SPICE')
+                            self.assertIn("cmos_design_hierarchy_stage_guest",tools)
+                            self.assertIn("cmos_design_hierarchy_compare_spice",tools)
+                            # Exercise the actual *requirement* entrypoint to
+                            # derive a hierarchy without manually authored coordinates.
+                            generated=await session.call_tool('cmos_design',{'request':'下降沿 D 触发器','family':'dff','search':'off'})
+                            self.assertFalse(generated.isError,generated.content[0].text)
+                            gd=json.JSONDecoder().raw_decode(generated.content[0].text)[0]
+                            proof=gd['hierarchy']['proof'];self.assertEqual(proof['comparison'],'EXACT_ORIGINAL_FLAT_GRAPH')
+                            self.assertEqual(proof['terminal_count'],64)
+                            if os.environ.get('CMOSLAB_TEST_XSCHEM'):
+                                self.assertEqual(gd['hierarchy']['status'],'EXACT_NATIVE_XSCHEM_HIERARCHY')
+                            self.assertTrue(Path(gd['files']['hierarchy.sp']).is_file())
+                            args={'directory':str(Path(gd['files']['core.sp']).parent),'expected_flat_sha256':proof['flat_source_sha256'],'expected_hierarchy_source_sha256':proof['hierarchy_source_sha256']}
+                            got=json.loads((await session.call_tool('cmos_design_hierarchy_compare_spice',{**args,'readback':Path(gd['files']['hierarchy.sp']).read_text()})).content[0].text)
+                            self.assertEqual(got['comparison'],'EXACT_HIERARCHICAL_SPICE')
+                            denied=(await session.call_tool('cmos_design_hierarchy_stage_guest',{**args,'expected_flat_sha256':'wrong'})).content[0].text
+                            self.assertIn('Confirmed flat digest changed',denied)
                             self.assertTrue(result2["conventional_audit"]["all_boundary_ports_wired"])
         asyncio.run(run())

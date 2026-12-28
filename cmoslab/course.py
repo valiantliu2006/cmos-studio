@@ -63,9 +63,11 @@ def _review(root, state):
         for key, entry in job["check"].get("metrics",{}).items():
             number = "待测" if entry["value"] is None else format(entry["value"],".6g")
             metrics.append(f'<li>{escape(key)}　{number}　{"达标" if entry["met"] else "待改进或待测"}</li>')
+        hierarchy=job.get("hierarchy")
+        hierarchy_note="<p>层次工程审查："+escape(hierarchy["status"])+"；真实 Virtuoso 待验收。</p>" if hierarchy else ""
         panels.append(f'<details open><summary>{title}　{status}</summary><p>{escape(job["request"])}</p>'
                       f'<img alt="{label}" src="data:image/svg+xml;base64,{val}"><ul>{"".join(metrics)}</ul>'
-                      f'<p>工作目录内详情　{escape(job["files"]["index.html"])}</p></details>')
+                      f'{hierarchy_note}<p>工作目录内详情　{escape(job["files"]["index.html"])}</p></details>')
     page = """<!doctype html><html lang="zh-CN"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>课程电路预审</title>
 <style>body{font:15px/1.6 system-ui,sans-serif;color:#17334b;background:#f4f7fa;margin:24px auto;max-width:1060px;padding:0 16px}
@@ -98,7 +100,7 @@ def course(experiment="all", search="de", n_scan=24):
             result=design(**args,family=f,output=root/g,search=search,n_scan=n_scan)
             job.update(status=result["check"]["status"],check=result["check"],
                        verification=result["verification"],requirements=result["requirements"],
-                       parameters=result["parameters"],
+                       parameters=result["parameters"],hierarchy=result.get("hierarchy"),
                        files={k:Path(path).relative_to(root).as_posix() for k,path in result["files"].items()})
         except (ValueError, ArithmeticError, OSError, RuntimeError) as exc:
             job.update(status="ERROR",error=str(exc)[:400])

@@ -1,7 +1,7 @@
 {
   "name": "cmos-studio",
   "displayName": "CMOS Studio",
-  "version": "0.7.8",
+  "version": "0.7.9",
   "description": "从需求选型、确认网表并生成原理图。支持课程批处理、调参回填、分频波形测量与 Virtuoso 工作台。",
   "description_i18n": {
     "en": "Design and tune CMOS circuits from specifications, freeze netlists, draw schematics, prepare lab runs and measure exported divider waveforms. Includes the Virtuoso workbench.",
