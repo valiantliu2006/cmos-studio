@@ -47,11 +47,11 @@ python -c "import sys; print(sys.executable)"
 ```powershell
 $py = 'C:\Path\To\Your\python.exe'
 Test-Path $py
-& $py -m pip install numpy scipy mcp
-& $py -c "import numpy, scipy, mcp; print('CMOS Studio Python OK')"
+& $py -m pip install numpy scipy "mcp==1.29.0"
+& $py -c "import numpy, scipy; from importlib.metadata import version; from mcp.server.fastmcp import FastMCP; print('CMOS Studio Python OK',version('mcp'))"
 ```
 
-路径只是示例，必须替换为自己的真实路径。已有依赖且检查成功时不需重装。Node 在 PATH 上时，辅助 Hook 可提供自动打开工作台的上下文；Node 不可用时，MCP、技能和命令仍可正常工作，浏览器操作本身须由 ZCode 执行。
+路径只是示例，必须替换为自己的真实路径。已有依赖且检查成功时不需重装。MCP v2 与当前 FastMCP v1 接口不兼容；新安装固定 mcp==1.29.0。若共享解释器有其他插件依赖 v2，请创建 CMOS Studio 专用 venv 并配置 python_path，不要将共享解释器降级。Node 在 PATH 上时，辅助 Hook 可提供自动打开工作台的上下文；Node 不可用时，MCP、技能和命令仍可正常工作，浏览器操作本身须由 ZCode 执行。
 
 ### 2.2 检查 Windows 与 VMware
 

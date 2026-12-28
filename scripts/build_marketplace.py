@@ -41,7 +41,7 @@ def build_marketplace(destination, root=ROOT):
         "# CMOS Studio 个人插件市场\n\n"
         "在 ZCode 插件市场添加本目录（根含 marketplace.json），安装 CMOS Studio。\n"
         "用本机 Python 执行 python -m pip install -r plugins/cmos-studio/requirements.txt，"
-        "再将同一个解释器配置为 python_path。\n"
+        "新安装固定 MCP SDK v1 (mcp==1.29.0)，建议使用独立虚拟环境，避免影响其他插件；再将同一个解释器配置为 python_path。\n"
         "详细配置、Virtuoso 实时显示与调参工作台使用见 plugins/cmos-studio/README.md。\n"
         "安装包不包含 Cadence 软件、PDK 或本机凭据。\n", encoding="utf-8")
     manifest = json.loads((plugin / ".zcode-plugin/plugin.json").read_text(encoding="utf-8"))
