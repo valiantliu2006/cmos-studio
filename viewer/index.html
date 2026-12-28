@@ -16,7 +16,7 @@
 <section><h3>输入 / 输出</h3><textarea id="json" spellcheck="false" aria-label="电路 JSON"></textarea><div class="actions"><button id="apply">应用 JSON</button><button id="exportSvg">导出 SVG</button><button id="exportJson">导出布局 JSON</button></div></section>
 <section><h3>诊断信息</h3><pre id="diagnostics"></pre><small>红色表示实际线段交叉或接触风险；同一网络的重合不计入不同网络冲突。交叉检查不等于 DRC。</small></section>
 </aside><div class="work"><div class="stats"><div class="stat">级数<b id="stageStat">—</b></div><div class="stat">网络数<b id="netStat">—</b></div><div class="stat">跨网交叉<b id="crossStat">—</b></div><div class="stat">线段长度<b id="lengthStat">—</b></div><div class="stat">标签连接<b id="labelStat">—</b></div></div><div class="canvas" id="viewport"><svg id="drawing" xmlns="http://www.w3.org/2000/svg"></svg></div><div class="legend">蓝色：相邻级连接　橙色虚线：反馈　绿色：弹性网段　红色：跨网交叉　拖动级的背景框可调整高度。长距离反馈以同名标签表示。</div></div></main>
-<script>
+<script src="./electrical_preflight.js"></script><script>
 'use strict';
 const $=id=>document.getElementById(id);
 const NS='http://www.w3.org/2000/svg';
@@ -155,14 +155,15 @@ function render(){
     svg.append(make('text',{x:a.x+55,y,fill:'#f6ba6d'},l.net+' : OUT'));
     svg.append(make('text',{x:b.x-45,y:y+16,fill:'#f6ba6d'},l.net+' : IN'));
   });
+  const electrical=window.CMOSPreflight.diagnose(spec);
   const length=allSegments.reduce((s,e)=>s+Math.abs(e.a[0]-e.b[0])+Math.abs(e.a[1]-e.b[1]),0);
   $('stageStat').textContent=spec.stages.length;
   $('netStat').textContent=new Set(spec.devices.flatMap(d=>Object.values(d.pins||{}))).size;
   $('crossStat').textContent=crosses.length;
   $('lengthStat').textContent=Math.round(length);
   $('labelStat').textContent=feedbackLabels.length;
-  $('diagnostics').textContent=JSON.stringify({crossings:crosses.slice(0,20),labelConnections:feedbackLabels,notice:'未执行 Virtuoso DRC/LVS/PEX；未验证器件内部几何及金属层规则'},null,2);
-  geometry={stageCenters:{...centers},connections:links,polylineRoutes:routes,feedbackLabels,crossings:crosses,totalManhattanLength:length,verification:{geometricCrossingsChecked:'interstage polylines only',DRC:'NOT_RUN',LVS:'NOT_RUN',PEX:'NOT_RUN'}};
+  $('diagnostics').textContent=JSON.stringify({crossings:crosses.slice(0,20),labelConnections:feedbackLabels,electrical:electrical,notice:'未执行 Virtuoso DRC/LVS/PEX；未验证器件内部几何及金属层规则'},null,2);
+  geometry={electricalPreflight:electrical,stageCenters:{...centers},connections:links,polylineRoutes:routes,feedbackLabels,crossings:crosses,totalManhattanLength:length,verification:{geometricCrossingsChecked:'interstage polylines only',DRC:'NOT_RUN',LVS:'NOT_RUN',PEX:'NOT_RUN'}};
 }
 function download(name,data,type){const blob=new Blob([data],{type}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
 $('sample').addEventListener('change',build);$('build').onclick=build;$('apply').onclick=apply;$('optimize').onclick=optimize;$('reset').onclick=()=>{centers={...baseline};render()};
