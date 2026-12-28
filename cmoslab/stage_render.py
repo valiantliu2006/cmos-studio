@@ -157,7 +157,7 @@ class StageDrawing(Drawing):
         self.symbols.append("</g>")
 
 
-def _intrastage_slots(devs, ports, columns):
+def _intrastage_slots(devs, ports, columns, parallel_aware=True):
     """Extract unambiguous series current paths before generic packing.
     
     A transistor channel or resistor is an edge, not its insulated gate.
@@ -165,7 +165,17 @@ def _intrastage_slots(devs, ports, columns):
     arbitrary chain through a gate. Stack from supply toward ground.
     """
     top=defaultdict(list); bottom=defaultdict(list)
+    # A complementary parallel channel is never a series current path,
+    # even when the device drawings use opposite source/drain orientations.
+    channels=defaultdict(list)
     for d in devs:
+        if d.kind in ("pmos","nmos") and d.ports["d"]!=d.ports["s"]:
+            channels[frozenset((d.ports["d"],d.ports["s"]))].append(d)
+    parallel={d.name for group in channels.values()
+              if {d.kind for d in group}=={"pmos","nmos"} for d in group}
+    for d in devs:
+        if parallel_aware and d.name in parallel:
+            continue
         pair={"nmos":("d","s"),"pmos":("s","d"),"R":("a","b")}.get(d.kind)
         if pair is None:
             continue
@@ -188,19 +198,19 @@ def _intrastage_slots(devs, ports, columns):
         if len(line)>1:
             chains.append(line);claimed.update(line)
     if not chains:
-        return placement(devs,columns)
+        return placement(devs,columns,parallel_aware=parallel_aware)
     # Bias/divider stacks stay on the left, transistor stacks next.
     chains.sort(key=lambda row:(not all(dmap[n].kind=="R" for n in row),row))
     result=[]
     for col,row in enumerate(chains):
         result.extend((dmap[n],col,i) for i,n in enumerate(row))
     remaining=[d for d in devs if d.name not in claimed]
-    for d,col,row in placement(remaining,columns):
+    for d,col,row in placement(remaining,columns,parallel_aware=parallel_aware):
         result.append((d,col+len(chains),row))
     return result
 
 
-def _plan_slots(ds, ports, blocks, owner, graph, optimize, presentation=False):
+def _plan_slots(ds, ports, blocks, owner, graph, optimize, presentation=False, parallel_aware=False):
     # SCCs remain feedback metadata; each member gets a separate x interval.
     rank = {sid: i for i, sid in enumerate(blocks)}
     order = [sid for group in graph["columns"] for sid in sorted(group, key=rank.get)]
@@ -241,7 +251,7 @@ def _plan_slots(ds, ports, blocks, owner, graph, optimize, presentation=False):
                all(_classify(n,ports) not in RAIL for n in d.ports.values()) and
                sum(n in blocks[sid].get("inputs",[]) for n in d.ports.values())==1]
         rest=[d for d in local if d not in front]
-        items = _intrastage_slots(rest,ports,2 if len(local) < 8 else 3)
+        items = _intrastage_slots(rest,ports,2 if len(local) < 8 else 3,parallel_aware)
         if front:
             # Put input coupling devices before the current-path columns.
             # Align each with the device which consumes its internal signal.
@@ -417,11 +427,24 @@ def plan(spec,optimize=True,*,presentation=None):
     if not optimize or presentation is False:
         return _plan(spec,optimize,False)
     if presentation is True:
-        return _plan(spec,True,True)
+        return _plan(spec,True,True,parallel_aware=len(spec["devices"])<=16)
     reference,svg0=_plan(spec,True,False)
     if len(spec["devices"])>32 or len(spec["stages"])>12 or any(label_extent(n)>180 for d in spec["devices"] for n in d["pins"].values()):
         return reference,svg0
     a=reference["metrics"]; candidates=[]
+    # A shared-node two-TG latch has competing control, supply and feedback
+    # paths. Test alternative orders even when both supply boundary dots are
+    # already wired. Only for small true parallel-channel stages.
+    channels=defaultdict(set)
+    owner={n:b["id"] for b in spec["stages"] for n in b["devices"]}
+    for d in spec["devices"]:
+        if d["kind"] in ("pmos","nmos") and d["pins"]["d"]!=d["pins"]["s"]:
+            channels[(owner[d["name"]],frozenset((d["pins"]["d"],d["pins"]["s"])))].add(d["kind"])
+    per_stage=defaultdict(int)
+    for (sid,_),kinds in channels.items():
+        if kinds=={"pmos","nmos"}:per_stage[sid]+=1
+    latch_alternative=len(spec["devices"])<=16 and any(n>=2 for n in per_stage.values())
+    parallel_aware=len(spec["devices"])<=16 and bool(per_stage)
     def accepted(b):
         # Exact same identities are enforced by both plans. Respect existing
         # routing coverage while rewarding real connected boundary ports.
@@ -434,19 +457,19 @@ def plan(spec,optimize=True,*,presentation=None):
         return admissible and improve
     normal=None
     try:
-        normal=_plan(spec,True,True)
+        normal=_plan(spec,True,True,parallel_aware=parallel_aware)
         if accepted(normal[0]["metrics"]):candidates.append(normal)
     except ValueError:
         pass
-    if normal is None or normal[0]["metrics"]["wired_rail_ports"]<normal[0]["metrics"]["rail_ports"]:
+    if normal is None or normal[0]["metrics"]["wired_rail_ports"]<normal[0]["metrics"]["rail_ports"] or latch_alternative:
         try:
-            alternative=_plan(spec,True,True,True)
+            alternative=_plan(spec,True,True,True,parallel_aware=parallel_aware)
             if accepted(alternative[0]["metrics"]):candidates.append(alternative)
         except ValueError:
             pass
-    if normal is None or all(pair[0]["metrics"]["wired_boundary_ports"]<pair[0]["metrics"]["boundary_ports"] for pair in candidates):
+    if normal is None or latch_alternative or all(pair[0]["metrics"]["wired_boundary_ports"]<pair[0]["metrics"]["boundary_ports"] for pair in candidates):
         try:
-            alternative=_plan(spec,True,True,True,True)
+            alternative=_plan(spec,True,True,True,True,parallel_aware=parallel_aware)
             if accepted(alternative[0]["metrics"]):candidates.append(alternative)
         except ValueError:
             pass
@@ -479,9 +502,9 @@ def audit_labels(svg):
     return len(labels)
 
 
-def _plan(spec, optimize=True, presentation=False, rail_first=False, boundary_first=False):
+def _plan(spec, optimize=True, presentation=False, rail_first=False, boundary_first=False, parallel_aware=False):
     ds, ports, blocks, owner, graph = validate(spec)
-    slots, order, starts, dx, dy, width, height, initial_cost,final_cost,template_name = _plan_slots(ds,ports,blocks,owner,graph,optimize,presentation)
+    slots, order, starts, dx, dy, width, height, initial_cost,final_cost,template_name = _plan_slots(ds,ports,blocks,owner,graph,optimize,presentation,parallel_aware)
     drawing = StageDrawing(width,height,())
     drawing.blocks,drawing.owner,drawing.ports=blocks,owner,ports
     drawing.compact=optimize
@@ -594,7 +617,7 @@ def _plan(spec, optimize=True, presentation=False, rail_first=False, boundary_fi
          '<style>.sym{stroke:#273c4e;stroke-width:1.5;fill:none}.sym-t,.net-t,.stage-name{font:13px monospace;fill:#26384b}.net-t{fill:#087c90}.stage-name{font-weight:bold;fill:#345b9a}.wire{stroke:#087c90;stroke-width:1.6;fill:none}.terminal,.dot{fill:#087c90}</style>'
          '<rect width="100%" height="100%" fill="#f7fbfe"/>'+"".join(wires+drawing.symbols+dots+drawing.labels+ends)+"</svg>")
     visible_labels=audit_labels(svg)
-    result={"kind":"stage_schematic","presentation_candidate":presentation,"presentation_template":template_name,"rail_first":rail_first,"boundary_first":boundary_first, "stage_order":order,"feedback_groups":graph["feedback_groups"],
+    result={"kind":"stage_schematic","presentation_candidate":presentation,"presentation_template":template_name,"rail_first":rail_first,"boundary_first":boundary_first,"parallel_aware":parallel_aware, "stage_order":order,"feedback_groups":graph["feedback_groups"],
             "coordinates":{n:[x*STEP,y*STEP] for n,(_,x,y) in slots.items()},
             "source_terminals":[{"device":p.device,"role":p.role,"net":p.net,"point":list(p.point)} for p in source_pins],
             "boundary_ports":[{"role":cat,"net":n,"point":list(p.point)} for p,cat,n in boundary],

@@ -4,8 +4,9 @@ No automatic menu inference, bindkey guess, save, or bulk replay.
 One verified foreground-frame click per call; geometry is not electrical proof.
 """
 from __future__ import annotations
+import time
 from .native_schematic import digest
-from .virtuoso_gui import GuiError
+from .virtuoso_gui import GuiError,FRAME_MAX_AGE
 
 SCHEMA = "cmos-native-cursor-wire-v1"
 
@@ -71,6 +72,7 @@ def step(session, frame_id, obj, index, observed_mode, confirm_work_copy=False,
     """
     p=verify(obj)
     with session.lock:
+        if getattr(session,"cursor_edit_state",None) is not None:raise GuiError("原生编辑计划未结束")
         if confirm_work_copy is not True or confirm_points_still_aligned is not True:
             raise GuiError("每一步须观察确认是独立工作副本且坐标仍与当前画面对齐")
         if type(index) is not int or not 0 <= index < len(p["steps"]):
@@ -107,8 +109,8 @@ def finish(session, obj, frame_id, electrical_review):
         if electrical_review!="VISUALLY_INSPECTED_NOT_NETLIST_VERIFIED":
             raise GuiError("必须检查画面；此处不能宣称电气验证通过")
         obs=session.observed
-        if not obs or obs[0]!=frame_id:
-            raise GuiError("需最后一步新截图")
+        if not obs or obs[0]!=frame_id or obs[1].window_title!=p["target_title"] or time.monotonic()-obs[2]>FRAME_MAX_AGE:
+            raise GuiError("需独立工作副本最后一步新截图")
         # This releases only local controller state. No click, save, schCheck or CAD write.
         session.cursor_wire_state=None
         return {"cursor_steps":"OBSERVED","native_electrical_readback":"NOT_RUN",

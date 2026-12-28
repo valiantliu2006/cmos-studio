@@ -317,9 +317,13 @@ def cmos_gui_input(frame_id: str, action: str, x: int | None = None, y: int | No
     text=可打印 ASCII（回车单独发送）。截图内容变化/过期/不同窗口时拒绝输入，观察后再决定。
     不接受 shell，不自动重复输入。仅执行用户授权的 Virtuoso 任务。"""
     try:
-        return VGUI.image_content(VGUI.current().input(
-            frame_id, action, x=x, y=y, x2=x2, y2=y2, button=button,
-            key=key, text=text, scroll=scroll))
+        session=VGUI.current()
+        with session.lock:
+            if getattr(session,"cursor_wire_state",None) is not None or getattr(session,"cursor_edit_state",None) is not None:
+                raise VGUI.GuiError("原生规划操作进行中；先完成并目视确认，或停止GUI会话后检查。")
+            return VGUI.image_content(session.input(
+                frame_id, action, x=x, y=y, x2=x2, y2=y2, button=button,
+                key=key, text=text, scroll=scroll))
     except VGUI.GuiError as ex:
         return [TextContent(type="text", text=f"GUI 未完成：{ex}")]
 
@@ -354,6 +358,37 @@ def cmos_cursor_wire_finish(frame_id: str, plan: dict, electrical_review: str) -
     此工具不点击、保存、Check & Save 或声明电气正确。"""
     from cmoslab.native_cursor import finish
     return finish(VGUI.current(),plan,frame_id,electrical_review)
+
+
+@mcp.tool()
+def cmos_cursor_edit_plan(source:dict,expected_source_sha256:str,target:dict,target_title:str,
+                          width:int,height:int,canvas:list[int],operation:str,instance:str,
+                          geometry:dict,terminal:str|None=None)->dict:
+    """实验功能：只允许现有原捕获实例移动、确认过的 Add Instance 预览放置、实际网名放置。
+    source为r5真实只读捕获编译的source_snapshot，坐标来自实机截图，不是SVG。移动geometry={control,anchor,drop}；
+    放置geometry={drop}（先用原生控件确认完整master/instance/params）；网名geometry={dialog_title,dialog_rect,field,accept,wire}，
+    先观察已打开的网名对话框，填写原图instance+真实terminal名。每步需确认，无自动保存。"""
+    from cmoslab.native_edit_cursor import plan
+    return plan(source,expected_source_sha256,target,target_title,width,height,canvas,operation,instance,geometry,terminal)
+
+
+@mcp.tool()
+def cmos_cursor_edit_step(frame_id:str,plan:dict,index:int,observed_mode:str,
+                          confirm_work_copy:bool=False,confirm_observed_geometry:bool=False,confirm_identity:bool=False):
+    """根据确定计划只执行一个原生控件点击或源网名键入，逐步观察实际图片，错误停，不重放/保存。"""
+    from cmoslab.native_edit_cursor import step
+    try:
+        return VGUI.image_content(step(VGUI.current(),frame_id,plan,index,observed_mode,
+                      confirm_work_copy,confirm_observed_geometry,confirm_identity))
+    except VGUI.GuiError as ex:
+        return [TextContent(type="text",text=f"GUI 未完成：{ex}")]
+
+
+@mcp.tool()
+def cmos_cursor_edit_finish(frame_id:str,plan:dict,review:str)->dict:
+    """仅目视结束步骤，review=VISUALLY_INSPECTED_NOT_NETLIST_VERIFIED；要求最后独立工作副本新观察。"""
+    from cmoslab.native_edit_cursor import finish
+    return finish(VGUI.current(),plan,frame_id,review)
 
 
 # ---------------------------------------------------------------- 后台任务
