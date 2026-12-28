@@ -83,3 +83,26 @@ SVG before any release. A native Virtuoso work-copy operation remains gated
 on actual export/PDK and target host, not by synthetic results. Stable
 schematic preview integration may be evaluated separately from experimental
 physical features; no changes to main or release version yet.
+
+## 2026-12-28 r4 checkpoint
+
+The schematic renderer now reduces same-net islands through compact stage
+tiles, left-to-right input coupling capacitors (rail shunt capacitors remain vertical), input/output port height
+alignment, and *stage-local* rail/high fanout routing after ordinary signal
+nets. Every joined island consumes actual reserved unit wire segments; no
+cross-net shortcuts, global rail aliases or unlabeled islands. A two-stage
+feedback example connects by real wires; long feedback retains exact-name
+cuts. Exact node "0" is displayed as "0", not an alias. The final export still
+selects only independently validated geometry; its baseline remains the
+unoptimized renderer. Local named rail islands are not physical metal rails.
+
+A read-only native-source staging contract is now available through
+`cmos_native_schematic_dry_run`; see [contract](NATIVE_SCHEMATIC_DRY_RUN_R4.md).
+It freezes a complete caller-supplied export, retains exact native master,
+terminal and parameter identity, and refuses original-target/ambiguous input.
+It does not execute SKILL, create work copies or claim live source or target
+validation. Next: selective schematic-only release candidate, independent
+package installation/MCP verification in the built marketplace, UI discovery
+and manual native work-copy adapter against a real source export. Continue to
+keep experimental physical router out of the release until appropriate scope
+and real PDK evidence are established.

@@ -28,6 +28,8 @@ class StageMCPTests(unittest.TestCase):
                         self.assertEqual(result["verification"]["physical_layout"],"NOT_GENERATED")
                         for key in ("svg","plan","review"):
                             self.assertTrue(Path(result[key]).is_file())
+                        repeated=await s.call_tool("cmos_layout_plan",{"spec":spec,"output_name":"smoke"})
+                        self.assertIn("already exists",repeated.content[0].text)
                         bad=await s.call_tool("cmos_layout_plan",{"spec":spec,"output_name":"../unsafe"})
                         self.assertIn("Invalid output_name",bad.content[0].text)
         asyncio.run(run())

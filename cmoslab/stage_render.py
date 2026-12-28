@@ -16,13 +16,18 @@ import json
 from .layout_planner import validate as validate_spec, _classify
 from .stage_planner import stage_plan
 from .stage_diagnostics import diagnose
-from .schematic import Drawing, Device, Pin, STEP, label_extent, placement, route, validate as validate_wires, _components
+from .schematic import Drawing, Device, Pin, STEP, label_extent, placement, route, validate as validate_wires, _components, _search
 
 RAIL = {"power", "ground"}
 
 
 def validate(stage_spec):
     ds, ports = validate_spec(stage_spec)
+    def exact_text(s):
+        return isinstance(s,str) and bool(s) and s==s.strip() and all(ord(c)>=32 and ord(c)!=127 for c in s)
+    for raw in stage_spec["devices"]:
+        if not exact_text(raw.get("name")) or not all(exact_text(k) and exact_text(v) for k,v in raw["pins"].items()):
+            raise ValueError("Invalid exact instance, role or net name")
     if not ds:
         raise ValueError("Empty circuit")
     for cat, values in ports.items():
@@ -42,11 +47,11 @@ def validate(stage_spec):
     if not isinstance(stages,list) or not stages:
         raise ValueError("stages must be a nonempty list")
     for b in stages:
-        if not isinstance(b,dict) or not isinstance(b.get("id"),str) or not b["id"].strip():
+        if not isinstance(b,dict) or not exact_text(b.get("id")):
             raise ValueError("stage requires a nonempty string id")
         for field in ("devices","inputs","outputs"):
             value=b.get(field,[])
-            if not isinstance(value,list) or not all(isinstance(x,str) and x and x==x.strip() for x in value):
+            if not isinstance(value,list) or not all(exact_text(x) for x in value):
                 raise ValueError(f"stage {b['id']} requires string list {field}")
             if len(set(value))!=len(value):
                 raise ValueError(f"stage {b['id']} has duplicate {field}")
@@ -75,7 +80,38 @@ class StageDrawing(Drawing):
         if s and not (cls == "sym-t" and s in {"NMOS", "PMOS"}):
             super().text(x, y, s, anchor, cls, target)
 
+    def pin(self,d,role,x,y,side):
+        # Stage diagrams use the actual net name as the visible label, even
+        # for node "0"; no human-readable aliases become net identities.
+        p=Pin(d.name,role,d.ports[role],(x,y),side)
+        self.pins.append(p)
+        px,py=x*STEP,y*STEP
+        if side=="left":
+            self.text(px-5,py-5,p.net,"end","net-t",p)
+        else:
+            self.text(px+5,py-5 if side=="right" else py+4,p.net,"start","net-t",p)
+        return p
+
     def device(self, d, gx, gy):
+        block = self.blocks[self.owner[d.name]]
+        # A coupling capacitor draws left-to-right. Select orientation from
+        # explicitly declared input net, not from guessed terminal names.
+        if (getattr(self,"compact",False) and d.kind=="C" and
+                all(_classify(n,self.ports) not in RAIL for n in d.ports.values())):
+            left_roles=[r for r,n in d.ports.items() if n in block.get("inputs",[])]
+            if len(left_roles)==1:
+                left=left_roles[0];right=next(r for r in d.ports if r!=left)
+                x,y=gx*STEP,gy*STEP
+                self.block(x-31,y-15,x+31,y+15)
+                self.symbols.append(f'<g data-device="{escape(d.name,quote=True)}" data-kind="C">')
+                self.text(x,y-24,d.name,"middle")
+                self.pin(d,left,gx-4,gy,"left")
+                self.pin(d,right,gx+4,gy,"right")
+                self.line(x-40,y,x-4,y)
+                self.line(x+4,y,x+40,y)
+                for off in (-4,4): self.line(x+off,y-12,x+off,y+12)
+                self.symbols.append("</g>")
+                return
         if d.kind != "subckt":
             return super().device(d, gx, gy)
         x, y = gx * STEP, gy * STEP
@@ -161,16 +197,30 @@ def _plan_slots(ds, ports, blocks, owner, graph, optimize):
         k = d["kind"] if d["kind"] in {"nmos", "pmos", "subckt"} else d["kind"].upper()
         by_stage[owner[d["name"]]].append(Device(d["name"], k, "", dict(d["pins"]), d))
     # A conservative tile accommodates the longest net name and instance name.
-    extent = max([80] + [label_extent(n) for d in ds for n in [d["name"], *d["pins"].values()]] + [label_extent(sid) for sid in blocks])
+    extent = max([45 if optimize else 80] + [label_extent(n) for d in ds for n in [d["name"], *d["pins"].values()]] + [label_extent(sid) for sid in blocks])
     maxpins = max(len(d["pins"]) for d in ds)
     dx = max(18, ceil((2*extent + 100)/STEP), 4*maxpins+4 if any(d["kind"]=="subckt" for d in ds) else 0)
-    dy = max(22, 4*ceil(maxpins/2)+18)
+    dy = max(16, 4*ceil(maxpins/2)+10) if optimize and not any(d["kind"]=="subckt" for d in ds) else max(22, 4*ceil(maxpins/2)+18)
     lx = ceil((extent+60)/STEP)
     left = lx + 12
     starts, rows, slots = {}, {}, {}
     for sid in order:
         starts[sid] = left
-        items = _intrastage_slots(by_stage[sid],ports,2 if len(by_stage[sid]) < 8 else 3)
+        local=by_stage[sid]
+        front=[d for d in local if optimize and d.kind=="C" and
+               all(_classify(n,ports) not in RAIL for n in d.ports.values()) and
+               sum(n in blocks[sid].get("inputs",[]) for n in d.ports.values())==1]
+        rest=[d for d in local if d not in front]
+        items = _intrastage_slots(rest,ports,2 if len(local) < 8 else 3)
+        if front:
+            # Put input coupling devices before the current-path columns.
+            # Align each with the device which consumes its internal signal.
+            items=[(d,c+len(front),r) for d,c,r in items]
+            for c,d in enumerate(sorted(front,key=lambda x:x.name)):
+                signals=set(d.ports.values())-set(blocks[sid].get("inputs",[]))
+                neighbors=[(0 if m.kind in ("nmos","pmos") else 1,r,m.name)
+                           for m,_,r in items if signals & set(m.ports.values())]
+                items.append((d,c,min(neighbors)[1] if neighbors else 0))
         ww = (max(c for _,c,_ in items)+1)*dx
         rows[sid] = max(r for _,_,r in items)+1
         for dev, c, r in items:
@@ -202,6 +252,67 @@ def _plan_slots(ds, ports, blocks, owner, graph, optimize):
     return slots, order, starts, dx, dy, width, height, initial_cost,final_cost
 
 
+def _local_named_routes(drawing, routed, named_nets, owner):
+    """Join nearby rails/high-fanout signals *after* ordinary signals.
+
+    A stage-local rail island is intentional; long shared rails remain exact
+    named schematic nets. Do not span an entire 128-stage drawing or cross
+    an existing signal. A failed local connection retains a true net label.
+    """
+    terminal_points = {p.point for p in drawing.pins}
+    used = {p for edges in routed.values() for e in edges for p in e}
+    by_net_stage = defaultdict(set)
+    for p in drawing.pins:
+        if p.net in named_nets and p.device in owner:
+            by_net_stage[p.net, owner[p.device]].add(p.point)
+    # Bound the complete pair search within a stage with hundreds of pins.
+    # Local groups remain logically connected by exact names.
+    clusters=[]
+    for (net,sid), points in sorted(by_net_stage.items()):
+        ordered=sorted(points)
+        clusters.extend((net,sid,set(ordered[i:i+16])) for i in range(0,len(ordered),16))
+    for net, sid, points in clusters:
+        if len(points) < 2:
+            continue
+        islands = [{p} for p in sorted(points)]
+        edges = set()
+        attempts = 0
+        while len(islands) > 1 and attempts < 24:
+            # Prefer nearest real wire endpoints, not a synthetic centroid.
+            pairs = []
+            for i, a in enumerate(islands):
+                for j in range(i+1, len(islands)):
+                    b = islands[j]
+                    dist, u, v = min((abs(u[0]-v[0])+abs(u[1]-v[1]),u,v)
+                                     for u in a for v in b)
+                    if dist <= 32:
+                        pairs.append((dist,i,j,u,v))
+            joined = False
+            for _,i,j,u,v in sorted(pairs):
+                if attempts >= 24:
+                    break
+                attempts += 1
+                a,b = islands[i], islands[j]
+                others = set().union(*(c for k,c in enumerate(islands) if k not in (i,j)))
+                # Forbid unrelated islands, including same-net points in other stages.
+                blocked = (drawing.blocked | terminal_points | used | others) - {u}
+                path = _search(u, b, blocked | (a-{u}), drawing.w, drawing.h, 46)
+                if path is None:
+                    path = _search(v, a, (blocked | (b-{v})) - {v}, drawing.w, drawing.h, 46)
+                if path is None: continue
+                for x,y in zip(path,path[1:]):
+                    edges.add(tuple(sorted((x,y))))
+                a.update(b,path)
+                islands.pop(j)
+                joined = True
+                break
+            if not joined: break
+        if edges:
+            routed.setdefault(net,set()).update(edges)
+            used.update(p for e in edges for p in e)
+    return routed
+
+
 def audit_labels(svg):
     """Conservative visible text overlap check (not font-metric/signoff)."""
     root=ET.fromstring(svg)
@@ -229,6 +340,7 @@ def plan(spec, optimize=True):
     slots, order, starts, dx, dy, width, height, initial_cost,final_cost = _plan_slots(ds,ports,blocks,owner,graph,optimize)
     drawing = StageDrawing(width,height,())
     drawing.blocks,drawing.owner,drawing.ports=blocks,owner,ports
+    drawing.compact=optimize
     for name in sorted(slots):
         dev,x,y=slots[name]; drawing.device(dev,x,y)
     actual = {(p.device,p.role):p.net for p in drawing.pins}
@@ -240,6 +352,7 @@ def plan(spec, optimize=True):
     # aliases or newly invented circuit devices. Reserve grid keepouts for names.
     boundary=[]
     for cat, ns in ports.items():
+        used_port_rows=[]
         for i,n in enumerate(ns):
             if cat=="power":
                 x,y,side=10+i*dx,3,"right"
@@ -249,6 +362,13 @@ def plan(spec, optimize=True):
                 x,y,side=ceil((label_extent(n)+25)/STEP),14+i*8,"left"
             else:
                 x,y,side=width-ceil((label_extent(n)+25)/STEP),14+i*8,"right"
+            if optimize and cat in ("inputs","outputs"):
+                peers=[p for p in source_pins if p.net==n]
+                peer=min(peers,key=lambda p:(p.point[0] if cat=="inputs" else -p.point[0],p.point[1]))
+                admissible=[r for r in range(14,height-8) if all(abs(r-old)>=8 for old in used_port_rows)]
+                if admissible:
+                    y=min(admissible,key=lambda r:(abs(r-peer.point[1]),r))
+                used_port_rows.append(y)
             # Distinct identity outside the source device namespace.
             dummy=Device(f"@PORT:{cat}:{i}", "port", "", {cat:n}, {})
             p=drawing.pin(dummy,cat,x,y,side)
@@ -259,17 +379,25 @@ def plan(spec, optimize=True):
     rail_nets={p.net for p in drawing.pins if _classify(p.net,ports) in RAIL}
     # Route directly onto same-net islands, not an arbitrary fixed point.
     routed=route(drawing,rail_nets,max_distance=76,max_cost=100)
+    if optimize:
+        counts=defaultdict(int)
+        for p in drawing.pins: counts[p.net]+=1
+        routed=_local_named_routes(drawing,routed,rail_nets | {n for n,c in counts.items() if c>20},owner)
     validate_wires(drawing,routed)
     groups=defaultdict(set)
     for p in drawing.pins: groups[p.net].add(p.point)
     labels=set(); islands=[]
+    port_points={p.point for p,_,_ in boundary}
+    wired=set()
     for n,points in sorted(groups.items()):
         for component in _components(points,routed.get(n,set())):
             terms=component & points
             if not terms:
                 raise ValueError("Net island with no terminal")
-            labels.add((n,min(terms)))
-            islands.append({"net":n,"terminals":[list(p) for p in sorted(terms)],"label":list(min(terms))})
+            anchor=min(terms & port_points or terms)
+            labels.add((n,anchor))
+            if len(terms)>1: wired.update((n,p) for p in terms)
+            islands.append({"net":n,"terminals":[list(p) for p in sorted(terms)],"label":list(anchor)})
     # Independently measure all unique unit segments (actual geometry).
     edges=[]; wires=[]; dots=[]
     for n,segs in sorted(routed.items()):
@@ -287,8 +415,10 @@ def plan(spec, optimize=True):
         x,y = p.point
         attr=(f'data-device="{escape(p.device,quote=True)}" data-pin="{escape(p.role,quote=True)}"' if p.point not in port_points
               else f'data-boundary="{escape(p.role,quote=True)}"')
-        ends.append(f'<g {attr} data-net="{escape(p.net,quote=True)}" data-x="{x*STEP}" data-y="{y*STEP}">')
-        ends.append(f'<circle class="terminal" cx="{x*STEP}" cy="{y*STEP}" r="2.5"/>')
+        mode="wired" if (p.net,p.point) in wired else "label"
+        ends.append(f'<g {attr} data-mode="{mode}" data-net="{escape(p.net,quote=True)}" data-x="{x*STEP}" data-y="{y*STEP}">')
+        if mode=="label" or p.point in port_points:
+            ends.append(f'<circle class="terminal" cx="{x*STEP}" cy="{y*STEP}" r="2.5"/>')
         if (p.net,p.point) in labels or p.point in port_points:
             ends.append(drawing.port_labels[p])
         ends.append('</g>')

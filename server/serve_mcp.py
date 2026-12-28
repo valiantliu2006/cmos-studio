@@ -375,9 +375,39 @@ def cmos_layout_plan(spec: dict, output_name: str = "layout_preview") -> str:
         return "Invalid output_name: use only letters, digits, _ or - (max 64)"
     base = Path(os.environ["CMOSLAB_OUT"]).resolve() / "layout_plans" / output_name
     try:
+        if base.exists() or base.is_symlink():
+            raise ValueError("Preview already exists; choose a new output_name")
+        # Reserve fresh output directory atomically; never overwrite an older result.
+        base.mkdir(parents=True,exist_ok=False)
         return json.dumps(export(spec, base), ensure_ascii=False, indent=2)
-    except (ValueError, TypeError, KeyError) as ex:
+    except (ValueError, TypeError, KeyError, OSError) as ex:
         return f"Layout planning rejected input: {ex}"
+
+
+@mcp.tool()
+def cmos_native_schematic_dry_run(source: dict, stages: list[dict], target: dict,
+                                  expected_source_sha256: str,
+                                  output_name: str = "native_dry_run") -> str:
+    """Read-only staging manifest from a complete caller-supplied native export.
+
+    Explicit source cell, native masters and terminal-name/role/net map,
+    exact parameters and ports are required. SHA256 freezes the supplied
+    snapshot; no live source check, target creation or SKILL execution.
+    A separate target cellview is mandatory. Logical coordinates are not OA.
+    """
+    import json
+    import re
+    from cmoslab.native_schematic import save
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", output_name):
+        return "Invalid output_name: use only letters, digits, _ or - (max 64)"
+    base=Path(os.environ["CMOSLAB_OUT"]).resolve()/"native_dry_runs"/output_name
+    try:
+        if base.exists() or base.is_symlink():
+            raise ValueError("Preview already exists; choose a new output_name")
+        return json.dumps(save(source,stages,target,expected_source_sha256,base),
+                          ensure_ascii=False,indent=2)
+    except (ValueError,TypeError,KeyError,OSError) as ex:
+        return f"Native dry run rejected: {ex}"
 
 
 @mcp.tool()
