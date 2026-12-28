@@ -318,6 +318,38 @@ def cmos_gui_input(frame_id: str, action: str, x: int | None = None, y: int | No
         return [TextContent(type="text", text=f"GUI 未完成：{ex}")]
 
 
+@mcp.tool()
+def cmos_cursor_wire_plan(width: int, height: int, target_title: str, target_cell: str,
+                          source_cell: str, canvas: list[int], wire_control: list[int],
+                          points: list[list[int]]) -> dict:
+    """实验功能：从实际 Virtuoso 工作副本截图中标定薄线控件与正交折点，生成只读鼠标计划。
+    坐标必须来自当前截图；不能用逻辑 SVG 或推测坐标。不会自动写入或保存。"""
+    from cmoslab.native_cursor import plan
+    return plan(width,height,target_title,target_cell,source_cell,canvas,wire_control,points)
+
+
+@mcp.tool()
+def cmos_cursor_wire_step(frame_id: str, plan: dict, index: int, observed_mode: str,
+                          confirm_work_copy: bool = False, confirm_points_still_aligned: bool = False):
+    """实验功能：仅一次实际鼠标左击；每次须观察当前工作副本、端子和画布位置。
+    第0步观察 Thin Wire 控件可见，mode=thin_wire_control_visible；下一步须实际处于画线模式，
+    mode=thin_wire_active。任何错误停止，不重放，不保存。返回实际截图而非电气通过声明。"""
+    from cmoslab.native_cursor import step
+    try:
+        return VGUI.image_content(step(VGUI.current(),frame_id,plan,index,observed_mode,
+                                       confirm_work_copy,confirm_points_still_aligned))
+    except VGUI.GuiError as ex:
+        return [TextContent(type="text",text=f"GUI 未完成：{ex}")]
+
+
+@mcp.tool()
+def cmos_cursor_wire_finish(frame_id: str, plan: dict, electrical_review: str) -> dict:
+    """结束控制器中的单线步骤；必须从最后截图核对，传 VISUALLY_INSPECTED_NOT_NETLIST_VERIFIED。
+    此工具不点击、保存、Check & Save 或声明电气正确。"""
+    from cmoslab.native_cursor import finish
+    return finish(VGUI.current(),plan,frame_id,electrical_review)
+
+
 # ---------------------------------------------------------------- 后台任务
 @mcp.tool()
 def cmos_job(job_id: str) -> str:
