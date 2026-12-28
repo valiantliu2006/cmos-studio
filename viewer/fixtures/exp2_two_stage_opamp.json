@@ -1,0 +1,175 @@
+{
+  "meta": {
+    "experiment": "Exp2",
+    "basis": "Experiment2_Netlist_Report.docx; eight-MOS reference topology; not imported from native Virtuoso",
+    "purpose": "schematic topology preflight"
+  },
+  "ports": {
+    "inputs": [
+      "VINP",
+      "VINN"
+    ],
+    "outputs": [
+      "VOUT"
+    ],
+    "power": [
+      "VDD"
+    ],
+    "ground": [
+      "VSS"
+    ]
+  },
+  "devices": [
+    {
+      "name": "M1",
+      "kind": "nmos",
+      "pins": {
+        "d": "VB",
+        "g": "VB",
+        "s": "VSS",
+        "b": "VSS"
+      }
+    },
+    {
+      "name": "M2",
+      "kind": "nmos",
+      "pins": {
+        "d": "TAIL",
+        "g": "VB",
+        "s": "VSS",
+        "b": "VSS"
+      }
+    },
+    {
+      "name": "M3",
+      "kind": "nmos",
+      "pins": {
+        "d": "VOUT",
+        "g": "VB",
+        "s": "VSS",
+        "b": "VSS"
+      }
+    },
+    {
+      "name": "M4",
+      "kind": "nmos",
+      "pins": {
+        "d": "N1",
+        "g": "VINN",
+        "s": "TAIL",
+        "b": "VSS"
+      }
+    },
+    {
+      "name": "M5",
+      "kind": "nmos",
+      "pins": {
+        "d": "N2",
+        "g": "VINP",
+        "s": "TAIL",
+        "b": "VSS"
+      }
+    },
+    {
+      "name": "M6",
+      "kind": "pmos",
+      "pins": {
+        "d": "N1",
+        "g": "N1",
+        "s": "VDD",
+        "b": "VDD"
+      }
+    },
+    {
+      "name": "M7",
+      "kind": "pmos",
+      "pins": {
+        "d": "N2",
+        "g": "N1",
+        "s": "VDD",
+        "b": "VDD"
+      }
+    },
+    {
+      "name": "M8",
+      "kind": "pmos",
+      "pins": {
+        "d": "VOUT",
+        "g": "N2",
+        "s": "VDD",
+        "b": "VDD"
+      }
+    },
+    {
+      "name": "Cc",
+      "kind": "c",
+      "pins": {
+        "a": "N2",
+        "b": "NZ"
+      }
+    },
+    {
+      "name": "Rz",
+      "kind": "r",
+      "pins": {
+        "a": "NZ",
+        "b": "VOUT"
+      }
+    },
+    {
+      "name": "CL",
+      "kind": "c",
+      "pins": {
+        "a": "VOUT",
+        "b": "VSS"
+      }
+    }
+  ],
+  "stages": [
+    {
+      "id": "bias",
+      "devices": [
+        "M1"
+      ],
+      "inputs": [],
+      "outputs": [
+        "VB"
+      ]
+    },
+    {
+      "id": "diff",
+      "devices": [
+        "M2",
+        "M4",
+        "M5",
+        "M6",
+        "M7"
+      ],
+      "inputs": [
+        "VB",
+        "VINP",
+        "VINN"
+      ],
+      "outputs": [
+        "N2"
+      ]
+    },
+    {
+      "id": "gain",
+      "devices": [
+        "M3",
+        "M8",
+        "Cc",
+        "Rz",
+        "CL"
+      ],
+      "inputs": [
+        "VB",
+        "N2"
+      ],
+      "outputs": [
+        "VOUT"
+      ]
+    }
+  ]
+}
