@@ -17,6 +17,7 @@ def port_sides(pins):
       ({"a","b","en","enb","vdd","vss"},{"a","en","enb"},{"b"},{"vdd"},{"vss"}),
       ({"d","ck","ckn","q","qbar","vdd","vss"},{"d","ck","ckn"},{"q","qbar"},{"vdd"},{"vss"}),
       ({"clk_bias","out","vdd","vss"},{"clk_bias"},{"out"},{"vdd"},{"vss"}),
+      ({"clk","out","vdd","vss"},{"clk"},{"out"},{"vdd"},{"vss"}),
       ({"vinp","vinn","vout","vb","vdd","vss"},{"vinp","vinn"},{"vout","vb"},{"vdd"},{"vss"}),
       ({"vinp","vinn","out","vb","vdd","vss"},{"vinp","vinn"},{"out","vb"},{"vdd"},{"vss"}),
       ({"vin_p","vin_n","vout","vspply_p","vspply_n","vref"},{"vin_p","vin_n","vref"},{"vout"},{"vspply_p"},{"vspply_n"}),

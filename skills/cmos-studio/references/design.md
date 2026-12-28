@@ -45,3 +45,5 @@ Miller 原生文件另有 presentation.sch（动态器件名、无冗长尺寸�
 `cmos_design` 从已确认新候选自动判别唯一 TG 主从锁存链和时钟缓冲，并证明可逆源实例及电气网络映射。得到 `hierarchy` 结果与 `hierarchy.sp`、`hierarchy_equivalence.json`，已安装 Xschem 时还获得真实可编辑 `.sch/.sym` 工程及独立层次回读。平坦 DUT、测试台、尺寸和调参结果保持不变。按 `cmos_help('course')` 的 R13 步骤对新候选真实暂存与比对；实际 Virtuoso 和 PDK 仍待本机证据。已有原始成功电路不适用新模板替换。
 
 0.7.11：原生 Xschem 简洁副本仅显示动态实例名，保持原始网表；实际 SVG 和文字盒审查状态见 native_presentation_visual。Miller 运放候选额外生成独立 SPICE 测试台，不自动填入工艺模型和实测直流校准值。
+
+0.7.12：四种基本放大器、INV/TG及二分频生成独立 `course_benches`，有真实核心哈希、标准SPICE模板和独立CSV测量程序。原 `rf_bench.sp` 指向相同RF动态模板；不再遗漏明确的工艺模型include和最大时间步限制。实际Virtuoso/Spectre/PDK及签核不自动执行。

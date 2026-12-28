@@ -116,7 +116,7 @@ class StageDrawing(Drawing):
             elif kind=="rf_port":
                 w,h=40,40;pins=[("plus",5,0,"right"),("minus",0,6,"bottom")]
             else:
-                w,h=40,40;pins=[("clk_bias",-5,0,"left"),("out",5,0,"right"),("vdd",0,-6,"top"),("vss",0,6,"bottom")]
+                w,h=40,40;pins=[("clk_bias" if "clk_bias" in roles else "clk",-5,0,"left"),("out",5,0,"right"),("vdd",0,-6,"top"),("vss",0,6,"bottom")]
             self.block(x-w-1,y-h-1,x+w+1,y+h+1)
             self.symbols.append(f'<g data-device="{escape(d.name,quote=True)}" data-kind="subckt">')
             self.symbols.append(f'<rect class="sym" x="{x-w}" y="{y-h}" width="{2*w}" height="{2*h}"/>')

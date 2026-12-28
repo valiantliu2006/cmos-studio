@@ -53,6 +53,8 @@ class ReleasePreview(unittest.TestCase):
                             self.assertIn("cmos_course",tools)
                             self.assertIn("cmos_divider_measure",tools)
                             self.assertIn("cmos_opamp_measure",tools)
+                            self.assertIn("cmos_amplifier_measure",tools)
+                            self.assertIn("cmos_divider_power_compare",tools)
                             self.assertTrue((plugin/"commands/course.md").is_file())
                             info=await session.call_tool("cmos_help",{"topic":"course"})
                             self.assertIn("cmos_course",info.content[0].text)
@@ -82,6 +84,8 @@ class ReleasePreview(unittest.TestCase):
                             fresh=json.JSONDecoder().raw_decode(quick.content[0].text)[0]
                             self.assertTrue(Path(fresh["files"]["index.html"]).exists())
                             self.assertEqual(fresh["verification"]["source_terminals"],16)
+                            self.assertEqual(fresh["course_benches"]["status"],"TEMPLATES_PREPARED_NOT_SIMULATED")
+                            self.assertTrue(Path(fresh["files"]["course_bench_output_z.sp"]).is_file())
                             status=await session.call_tool("cmos_status",{})
                             self.assertFalse(status.isError)
                             self.assertTrue(status.content[0].text.strip())

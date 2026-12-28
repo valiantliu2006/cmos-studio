@@ -77,6 +77,7 @@ def export_cell_views(frozen,dst):
             frozenset(('d','ck','ckn','q','qbar','vdd','vss')):{'conventional_hierarchical_latches'},
             frozenset(('vinp','vinn','vout','vb','vdd','vss')):{'conventional_miller_differential'},
             frozenset(('vinp','vinn','out','vb','vdd','vss')):{'conventional_miller_differential'},
+            frozenset(('clk','out','vdd','vss')):{'conventional_flat_divider_core'},
         }
         # A pin name signature alone does NOT justify an inverter/TG/opamp
         # symbol. Require recognized topology of the child's actual definition.

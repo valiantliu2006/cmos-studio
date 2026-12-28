@@ -39,3 +39,6 @@
 
 ### 运放独立测试台（0.7.11）
 实验二 manifest 的 `opamp_benches` 提供九个测试台和核心哈希，`fixture_views` 提供开环、闭环层次原理图与独立回读。先使用实际模型和偏置跟随器校准开环，保留未校准闭环的真实结果，再运行单独的直流校准对照；不得用后者覆盖前者。按照测试台 README 导出 CSV，调用 `cmos_opamp_measure`。所有原生 Virtuoso/Spectre/物理验证仍需现场证据。
+
+### EXP1/3 (0.7.12)
+`course_benches` 为独立标准SPICE准备文件，保持core哈希；EXP3另含RF无源偏置网络层次视图。实际工艺模型与Cdf映射需本地提供。将实际数据输出为README所列CSV，单端增益/复阻抗用 `cmos_amplifier_measure`，静态和RF时均功耗比较用 `cmos_divider_power_compare`。不自动宣布频率上限、工艺或后仿通过。

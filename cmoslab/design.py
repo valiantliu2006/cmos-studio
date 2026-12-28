@@ -213,16 +213,8 @@ def spice_core(spec,family):
 
 
 def rf_testbench(req):
-    # 0 dBm of available power into 50 ohms. The source is Thevenin,
-    # so open-circuit sine amplitude is twice the matched peak.
-    amp=2*math.sqrt(2*50*.001)
-    v,f,cl=req["supply_v"],req["frequency_hz"],req["load_f"]
-    rl=f"RL out 0 {req['load_ohm']:.15g}\n" if req["load_ohm"] else ""
-    return (f"* RF transient template. Supply PDK nmos/pmos models before using.\n"
-            f".include core.sp\nVRF src 0 SIN(0 {amp:.15g} {f:.15g})\nRPORT src raw 50\n"
-            f"CISO raw clk 1u\nVBIAS bias 0 {v:.15g}\nRUP bias clk 100\nRDN clk 0 100\n"
-            f"VCORE supply 0 {v:.15g}\nVPROBE supply vdd 0\nXDUT clk out vdd 0 cs_div2\n"
-            f"CL out 0 {cl:.15g}\n{rl}.tran {1/(100*f):.12g} {40/f:.12g}\n.end\n")
+    from .course_bench import rf_dynamic
+    return rf_dynamic(req)
 
 
 def _page(req,d,svg,sheets):
@@ -422,6 +414,11 @@ def design(request, *, family="auto", supply_v=None, load_ohm=None, load_f=None,
         bench,bench_paths=build_opamp_bench(core,frozen["stage_spec"],req,d["parameters"],path/"opamp_benches")
         d["opamp_benches"]=bench
         hierarchy_files.update(bench_paths)
+    from .course_bench import FAMILIES as COURSE_BENCH_FAMILIES, build as build_course_bench
+    if d["family"] in COURSE_BENCH_FAMILIES:
+        bench,bench_paths=build_course_bench(core,frozen["stage_spec"],req,d["family"],path/"course_benches")
+        d["course_benches"]=bench
+        hierarchy_files.update(bench_paths)
     sheets={}
     files={"design.sp":d["netlist"],"core.sp":core}
     if d["family"] in ("div2","dff"):
@@ -436,7 +433,7 @@ def design(request, *, family="auto", supply_v=None, load_ohm=None, load_f=None,
     for filename,value in files.items():
         (path/filename).write_bytes(value.encode("utf-8"))
     return sanitize(dict(requirements=req,family=d["family"],check=d["check"],verification=d["verification"],
-                  parameters=d["parameters"],hierarchy=d.get("hierarchy"),opamp_benches=d.get("opamp_benches"),files={**{n:str(path/n) for n in files},**{Path(v).name:v for v in exported["files"].values()},**hierarchy_files}))
+                  parameters=d["parameters"],hierarchy=d.get("hierarchy"),opamp_benches=d.get("opamp_benches"),course_benches=d.get("course_benches"),files={**{n:str(path/n) for n in files},**{Path(v).name:v for v in exported["files"].values()},**hierarchy_files}))
 
 
 if __name__=="__main__":

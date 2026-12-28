@@ -28,6 +28,8 @@ class Skeleton:
 
 
 def build(devs, ports, owner, order):
+    if len(ports["power"])==2 and len(ports["ground"])==1:
+        return rf_network_fixture(devs,ports)
     if not ports["power"] and len(ports["ground"])==1:
         old=choose(devs,ports,owner,45,order)
         if old and old[0]=="rf_divider_bench":
@@ -455,6 +457,41 @@ def divider_blocks(devs,ports,v,g):
     s.port("power",v,x,12);s.path(v,(x,12),(x,19))
     s.port("ground",g,x,55);s.path(g,(x,45),(x,55))
     s.path(r["qbar"],(x+6,24),(x+12,24),(x+12,7),(x-12,7),(x-12,24),(x-6,24))
+    return s
+
+
+def rf_network_fixture(devs,ports):
+    """Exact external-source RF network, not an inferred testbench."""
+    if len(devs) not in (6,7) or len(ports["inputs"])!=1 or len(ports["outputs"])!=1:return None
+    def one(q):return q[0] if len(q)==1 else None
+    def roles(d):return {k.lower():n for k,n in d.ports.items()}
+    block=one([d for d in devs if d.kind=="subckt" and set(roles(d))=={"clk","out","vdd","vss"}])
+    if block is None:return None
+    m=roles(block);src=ports["inputs"][0];out=ports["outputs"][0];g=ports["ground"][0]
+    clk,vdd=m["clk"],m["vdd"]
+    if m["out"]!=out or m["vss"]!=g or vdd not in ports["power"]:return None
+    bias=next(n for n in ports["power"] if n!=vdd)
+    def exact(kind,a,b):return one([d for d in devs if d.kind==kind and d.ports=={"a":a,"b":b}])
+    rp=one([d for d in devs if d.kind=="R" and d.ports["a"]==src])
+    if rp is None:return None
+    raw=rp.ports["b"];ci=exact("C",raw,clk);up=exact("R",bias,clk);down=exact("R",clk,g);cl=exact("C",out,g)
+    rl=exact("R",out,g) if len(devs)==7 else None
+    ds=[rp,ci,up,down,block,cl]+([rl] if len(devs)==7 else [])
+    if any(d is None for d in ds) or len(set(d.name for d in ds))!=len(devs):return None
+    if len({src,raw,clk,out,bias,vdd,g})!=7:return None
+    s=Skeleton("conventional_rf_network_fixture",devs,125 if rl else 112,68)
+    for d,x,y,o in ((rp,20,32,("horizontal","a")),(ci,36,32,("horizontal","a")),
+                    (up,49,16,None),(down,49,48,None),(block,68,32,("divider_core",)),(cl,92,48,None)):
+        s.put(d,x,y,o)
+    s.port("inputs",src,6,32);s.path(src,(6,32),(16,32));s.path(raw,(24,32),(32,32))
+    s.path(clk,(40,32),(63,32));s.path(clk,(49,20),(49,44))
+    s.port("power",bias,49,6);s.path(bias,(49,6),(49,12))
+    s.port("power",vdd,68,16);s.path(vdd,(68,16),(68,26))
+    end=117 if rl else 105
+    s.port("outputs",out,end,32);s.path(out,(73,32),(end,32));s.path(out,(92,32),(92,44))
+    s.port("ground",g,49,61);s.path(g,(49,52),(49,61),(92,61),(92,52));s.path(g,(68,38),(68,61))
+    if rl:
+        s.put(rl,105,48);s.path(out,(105,32),(105,44));s.path(g,(105,52),(105,61),(92,61))
     return s
 
 

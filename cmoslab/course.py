@@ -76,6 +76,8 @@ def _review(root, state):
 
         if job.get("opamp_benches"):
             card_note+="<p>独立差模、共模、闭环与理想参考测试台已生成；真实模型和开环偏置待现场确认，未仿真。</p>"
+        if job.get("course_benches"):
+            card_note+="<p>独立 DC/AC/瞬态或逻辑/RF/静态测试台；真实模型与测量尚待现场提供。</p>"
         for name, fixture in job.get("fixture_views",{}).items():
             card_note+="<p>"+escape(name)+"："+escape(fixture.get("native_xschem_hierarchy",fixture.get("status","NOT_RUN")))+"；外部激励为显式端口，未仿真。</p>"
         visual=job["verification"].get("native_presentation_visual")
@@ -122,8 +124,17 @@ def course(experiment="all", search="de", n_scan=24, model_card="smic018_typ", m
                           miller_sizing=miller_sizing if f=="miller" else "standard")
             job.update(status=result["check"]["status"],check=result["check"],
                        verification=result["verification"],requirements=result["requirements"],
-                       parameters=result["parameters"],hierarchy=result.get("hierarchy"),opamp_benches=result.get("opamp_benches"),
+                       parameters=result["parameters"],hierarchy=result.get("hierarchy"),opamp_benches=result.get("opamp_benches"),course_benches=result.get("course_benches"),
                        files={k:Path(path).relative_to(root).as_posix() for k,path in result["files"].items()})
+            if f=="div2" and result.get("course_benches"):
+                from .course_bench import divider_fixture_view
+                core_path=Path(result["files"]["core.sp"])
+                try:
+                    view,paths=divider_fixture_view(core_path.read_bytes().decode("utf-8"),result["course_benches"],core_path.parent/"rf_fixture")
+                    job["fixture_views"]={"rf_network":view}
+                    job["files"].update({f"rf_fixture/{k}":Path(v).relative_to(root).as_posix() for k,v in paths.items()})
+                except (ValueError,ArithmeticError,OSError,RuntimeError) as exc:
+                    job["fixture_views"]={"rf_network":{"status":"FAILED","reason":str(exc)[:400],"native_virtuoso":"NOT_RUN"}}
             if f=="miller" and result.get("opamp_benches"):
                 from .opamp_bench import fixture_view
                 core_path=Path(result["files"]["core.sp"])

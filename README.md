@@ -1,4 +1,4 @@
-# CMOS Studio 0.7.11
+# CMOS Studio 0.7.12
 
 在 ZCode 中更新 `valiantliu2006/cmos-studio` 市场并新开会话。用 `cmos_status` 检查运行中的版本，输入 `/course all` 或让助手读取 `cmos_help(topic="course")` 执行课程任务。详见[课程流程](skills/cmos-studio/references/course.md)。
 
@@ -166,6 +166,12 @@ MCP 调用的离线验证；并未实际运行 ZCode 宿主。GUI 输入现在�
 ## 0.7.9：从自动设计直接派生可核验层次工程
 新建 DFF 和分频器在唯一拓扑识别后自动生成 INV/TG/CLKBUF/主从 DFF 层次，严格证明原候选每个器件、模型、尺寸和端子、每条网络的可逆映射，使用已安装 Xschem 实际生成可编辑层次图。保留原平坦 DUT、调参和课程 /course all；实际 Virtuoso 新工作库暂存需双摘要、真映射、实际原生回读。见 [R13](docs/NETLIST_FIRST_R13.md)。
 
+
+## 0.7.12：实验一和实验三的独立测试台
+- 四种基本放大器生成独立 DC/AC/瞬态测试台以及共源端口阻抗测试，完整保留原 core.sp 和负载；增加 `cmos_amplifier_measure`，依据实测复数电压/电流计算增益及阻抗，可显式去嵌真实并联负载。
+- 反相器、传输门、二分频器生成独立逻辑/RF、匹配、RF-idle 和两种 rail-held 静态测试。新增 `cmos_divider_power_compare`，明确区分总开关功耗与相对于指定静态条件的增量，不把单点当最高分频频率。
+- 课程 EXP3 增加实际确认的 RF 无源网络、独立偏置/核心电源及可编辑层次图；实际源与电流探针仍由独立 SPICE 或现场原生测试台提供。只在实际原生模型、原理图、版图和提取验证后做验收。
+- [使用和 CSV 说明](docs/COURSE_BENCH_R16.md)。
 
 ## 0.7.11：独立运放测试台与原生简洁图
 - 新增九个独立 SPICE 测试台（偏置、共模、开环 AC/瞬态、未补偿直流偏移的闭环、实际闭环 AC/瞬态、理想参考 AC/瞬态），保持核心网表字节一致。实际工艺模型及开环直流校准必须由现场提供，不伪造仿真。

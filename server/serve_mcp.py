@@ -235,6 +235,28 @@ def cmos_divider_measure(path: str, start_s: float, vdd_v: float = 1.8,
 
 
 @mcp.tool()
+def cmos_divider_power_compare(dynamic_path: str, static_path: str, dynamic_start_s: float,
+                               static_start_s: float, vdd_v: float = 1.8,
+                               static_condition: str = "rf_idle", input_threshold_v: float | None = None) -> str:
+    """分别复核全摆幅稳定分频的时均总功耗和独立静态电流记录。
+    static_condition=rf_idle/held_low/held_high；仅有效记录才计算增量，不自动签核最高频率/后仿。
+    两 CSV 列 time_s,vin_v,vout_v,icore_a，电流正向进入核心，外部偏置电流不计。"""
+    from cmoslab.divider_measure import compare_power
+    return _json.dumps(compare_power(dynamic_path,static_path,dynamic_start_s,static_start_s,vdd_v,static_condition,input_threshold_v),ensure_ascii=False,allow_nan=False)
+
+
+@mcp.tool()
+def cmos_amplifier_measure(path: str, analysis: str = "ac", frequency_hz: float = 1e6,
+                           start_s: float = 0.0, parallel_r_ohm: float | None = None,
+                           parallel_c_f: float | None = None, expected_mos: list[str] | None = None) -> str:
+    """复核单端放大器实测数据：op、ac、transient、input_z、output_z、matching_z。op需传确认MOS实例名。
+    使用实际 DUT 端口输入归一化、实际复电压/流入端口电流求阻抗。
+    可显式给出真实并联负载 R/C 对输出阻抗去嵌，保留有负载结果。CSV列见 course_benches/README.md，不代表数据来源或PDK验收。"""
+    from cmoslab.amplifier_measure import measure
+    return _json.dumps(measure(path,analysis,frequency_hz,start_s,parallel_r_ohm,parallel_c_f,expected_mos),ensure_ascii=False,allow_nan=False)
+
+
+@mcp.tool()
 def cmos_opamp_measure(path: str, analysis: str = "open_ac", frequency_hz: float = 1e6,
                        start_s: float = 0.0, nominal_v: float = .9,
                        tracking_tolerance_v: float = .02) -> str:

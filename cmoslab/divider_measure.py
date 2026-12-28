@@ -93,3 +93,55 @@ def measure(path, start_s, vdd_v=1.8, input_threshold_v=None):
                 max_sample_step_s=worst_dt,edge_resolution_ok=worst_dt<=min(rise+down)/5,
                 mean_core_power_w=avg_power,power_window_s=[float(tout[0]),float(tout[-1])],
                 native_source_verified=False,signoff="NOT_RUN")
+
+
+def static_measure(path,start_s,vdd_v=1.8,condition="rf_idle",minimum_duration_s=1e-9):
+    """One separately exported static interval, not inferred from RF switching."""
+    from .opamp_measure import _read
+    if condition not in ("rf_idle","held_low","held_high"):
+        raise ValueError("Select rf_idle, held_low or held_high")
+    if not all(math.isfinite(x) for x in (start_s,vdd_v,minimum_duration_s)) or start_s<0 or vdd_v<=0 or minimum_duration_s<=0:
+        raise ValueError("Invalid static interval or voltage")
+    a,sha=_read(path,"time_s,vin_v,vout_v,icore_a")
+    a=a[a[:,0]>=start_s]
+    if len(a)<20 or a[-1,0]-a[0,0]<minimum_duration_s:
+        raise ValueError("Need at least 20 samples over a sufficiently long static interval")
+    t,clk,out,current=a.T
+    duration=float(t[-1]-t[0])
+    if float(np.diff(t).max())>duration/10:raise ValueError("Static interval inadequately sampled")
+    # Trapezoidal time weighting; not an arithmetic average over adaptive steps.
+    mean=float(np.sum(np.diff(t)*(current[1:]+current[:-1])*.5)/duration)
+    if mean<0 or not math.isfinite(mean):raise ValueError("Check current direction and units")
+    expected={"rf_idle":vdd_v/2,"held_low":0.,"held_high":vdd_v}[condition]
+    clk_ok=bool(np.max(np.abs(clk-expected))<=.02*vdd_v)
+    # The latch must have reached stable logic; the idle matched bias may
+    # actually give an intermediate/metastable output and must not be accepted.
+    out_ok=bool(np.ptp(out)<=.02*vdd_v and (np.max(np.abs(out))<=.1*vdd_v or np.max(np.abs(out-vdd_v))<=.1*vdd_v))
+    ripple=float(np.ptp(current))
+    steady=bool(ripple<=max(1e-8,.02*abs(mean)))
+    return {"scope":"ONE_STATIC_EXPORTED_WAVEFORM","file_sha256":sha,"condition":condition,
+            "expected_clk_v":expected,"vdd_v":vdd_v,"window_s":[float(t[0]),float(t[-1])],
+            "clk_min_v":float(clk.min()),"clk_max_v":float(clk.max()),"out_min_v":float(out.min()),"out_max_v":float(out.max()),
+            "clock_condition_ok":clk_ok,"output_steady_rail_ok":out_ok,"current_steady_ok":steady,
+            "observed_output_logic":(int(float(np.mean(out))>vdd_v/2) if out_ok else None),
+            "current_ripple_a":ripple,"mean_core_current_a":mean,"mean_core_power_w":mean*vdd_v,
+            "static_record_valid":bool(clk_ok and out_ok and steady),"native_source_verified":False,"signoff":"NOT_RUN"}
+
+
+def compare_power(dynamic_path,static_path,dynamic_start_s,static_start_s,vdd_v=1.8,
+                  static_condition="rf_idle",input_threshold_v=None):
+    """Keep total switching power and static-subtracted increment separate."""
+    dynamic=measure(dynamic_path,dynamic_start_s,vdd_v,input_threshold_v)
+    static=static_measure(static_path,static_start_s,vdd_v,static_condition)
+    total=dynamic["mean_core_power_w"]
+    comparable=bool(total is not None and static["static_record_valid"] and dynamic["divide_by_2_1pct"] and dynamic["edge_resolution_ok"]
+                    and dynamic["file_sha256"]!=static["file_sha256"])
+    inc=total-static["mean_core_power_w"] if comparable else None
+    return {"scope":"TWO_EXPORTED_WAVEFORMS","dynamic":dynamic,"static":static,
+            "mean_total_switching_core_power_w":total,"mean_static_core_power_w":static["mean_core_power_w"],
+            "switching_increment_vs_named_static_w":inc,"measurement_pair_valid":comparable,
+            "increment_nonnegative":None if inc is None else inc>=0,
+            "subtraction_interpretation":("NOT_COMPARABLE_OR_UNMEASURED" if inc is None else
+                "NEGATIVE_INCREMENT_NOT_DYNAMIC_POWER_CERTIFICATION" if inc<0 else "CONDITIONAL_INCREMENT_NOT_TOTAL_SWITCHING_POWER"),
+            "required_external_check":"SAME_CORE_MODELS_SUPPLY_LOAD_PRE_POST_STATE_AND_CURRENT_DIRECTION; BIAS_SUPPLY_EXCLUDED",
+            "max_frequency_verified":False,"native_source_verified":False,"signoff":"NOT_RUN"}
