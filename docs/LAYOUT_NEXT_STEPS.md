@@ -39,3 +39,23 @@ The experimental work must not compete with CAI training or consume paid
 resources. Routine validation should update the development branch and
 private progress report. No actual Cadence installation/authorization
 is assumed in the cloud.
+
+
+## 2026-12-28 r2 checkpoint
+
+The explicit-tech metal router and independent polygon connectivity/spacing
+audit now exist in `cmoslab/physical_plan.py`. Read
+[physical preview contract](PHYSICAL_PREVIEW_R2.md) and
+[actual measurements](PHYSICAL_PREVIEW_MEASUREMENTS_20261228.md).
+Ten synthetic circuits, including the full Exp3 transistor-level reference,
+have actual routed metal with independent no-open/no-cross-net checks.
+This is not a native physical layout: actual master placement is still
+provided by caller, the fixture geometry is invented, and EXP3 has a failed
+alternative routing order. Next optimize stage-based legal-master placement,
+real rail trunks and analog symmetry; use layer/net filter review HTML to
+inspect the same solver output. The four pre-existing offline GUI failures
+are now addressed: strict 90s one-use frame token, exact screenshot digest,
+foreground window confirmation, and restored configurable interpreter.
+Actual ZCode interpolation/VM remains unverified, and original 0.6.1
+package instructions remain available. Keep main and marketplace versions
+unchanged until actual integration scope/gate is satisfied.

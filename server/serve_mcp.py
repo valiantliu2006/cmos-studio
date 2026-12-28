@@ -380,6 +380,43 @@ def cmos_layout_plan(spec: dict, output_name: str = "layout_preview") -> str:
         return f"Layout planning rejected input: {ex}"
 
 
+@mcp.tool()
+def cmos_physical_plan_preview(spec: dict, technology: dict, placement: dict,
+                               ports: list[dict], bounds: list[int],
+                               output_name: str = "physical_preview") -> str:
+    """EXPERIMENTAL: preview explicit-technology multi-layer metal routing.
+
+    Requires caller-supplied master/pin rectangles, exact parameter mapping,
+    DBU/grid, layer rules and via enclosures, placement and boundary pins.
+    Missing data is rejected: no inferred foundry rules or native cell write.
+    Audit is rectangular geometry connectivity, NOT foundry DRC/LVS/PEX.
+    """
+    import json
+    import re
+    from cmoslab.physical_plan import plan, svg, review_html
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", output_name):
+        return "Invalid output_name: use only letters, digits, _ or - (max 64)"
+    base = Path(os.environ["CMOSLAB_OUT"]).resolve() / "physical_previews" / output_name
+    try:
+        if base.exists() or base.is_symlink():
+            raise ValueError("preview already exists; choose a new output_name")
+        args = (spec, technology, placement, ports, bounds)
+        result = plan(*args)
+        drawing = svg(*args, result)
+        payload = json.dumps(result, ensure_ascii=False, indent=2)
+        base.mkdir(parents=True, exist_ok=False)
+        (base / "physical_plan.json").write_text(payload, encoding="utf-8")
+        (base / "metal_preview.svg").write_text(drawing, encoding="utf-8")
+        (base / "review.html").write_text(review_html(drawing,result,technology), encoding="utf-8")
+        return json.dumps({"scope":result["scope"],"native_write":False,
+                           "plan":str(base / "physical_plan.json"),
+                           "svg":str(base / "metal_preview.svg"),
+                           "review":str(base / "review.html"),
+                           "verification":result["verification"]}, ensure_ascii=False, indent=2)
+    except (ValueError, TypeError, KeyError, OSError) as ex:
+        return f"Physical preview rejected: {ex}"
+
+
 class _StdoutGuard:
     """stdout 是 JSON-RPC 信道：MCP 只用它的 ``.buffer``，其余任何 write / print 都改道到 stderr。"""
 

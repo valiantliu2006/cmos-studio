@@ -34,7 +34,7 @@ CMOS Studio 是聊天驱动的模拟电路设计与调参插件。AI 通过 MCP 
 - CMOS Studio 配置项「默认展开工作台」（`auto_expand`）开启。
 - 在本地 Windows 工作区打开新任务，避免旧会话仍使用旧 MCP 进程。必要时发送 `/reload`。
 
-**当前版本的 Python 路径要特别注意：** 0.6.1 的实际 `.mcp.json` 仍使用维护者本机的 Anaconda Python 完整路径，并没有引用插件配置中的 `python_path`。因此仅修改配置界面里的 Python 路径不一定生效。首先核对 ZCode 的 MCP 服务器详情或已安装插件的 `.mcp.json` 命令字段；如果与本机不同，用现有可用的 MCP 配置方式指定实际解释器（必要时用本地市场源码的副本将 command 改为真实路径后重新安装），不要改其他参数。不要盲目新建第二个同名 MCP 服务器。
+**Python 路径兼容说明：** 原 0.6.1 发布包的 `.mcp.json` 硬编码维护者的 Anaconda 路径；本开发分支恢复了 `${user_config.python_path}`。尚待实际 ZCode 宿主验证该插值；可在插件配置中填入原有可用解释器的完整路径，不必改变工作环境。首先核对 ZCode 的 MCP 服务器详情或已安装插件的 `.mcp.json` 命令字段；如果与本机不同，用现有可用的 MCP 配置方式指定实际解释器（必要时用本地市场源码的副本将 command 改为真实路径后重新安装），不要改其他参数。不要盲目新建第二个同名 MCP 服务器。
 
 在 Windows PowerShell 中检查本机 Python：
 
@@ -362,3 +362,7 @@ AI 先读取当前 revision，再调用 `cmos_tune_edit(revision=实际版本, g
 - [ZCode Browser Use 官方说明](https://zcode.z.ai/en/docs/browser-use)
 - [ZCode 侧边面板说明](https://zcode.z.ai/cn/docs/ADE-tools)
 - 插件内 `cmos_help(topic="display")`、`cmos_help(topic="virtuoso-gui")`、`cmos_help(topic="tuning")`、`cmos_help(topic="netlist")`、`cmos_help(topic="spectre")`、`cmos_help(topic="schematic")`。
+
+### 开发分支 GUI 保护
+
+操作令牌 90 秒有效且仅使用一次；输入前重新截图核对画面、前台窗口和分辨率。窗口/画面变化（包括光标闪烁）时保守拒绝，不发送输入。请重新观察后再执行，不能通过旧令牌重复点击。此检查不等价于完全消除 X11 界面竞争。

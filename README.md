@@ -48,7 +48,7 @@ tests/                      测试
 ## 配置
 
 - **虚拟机 / Cadence**：`<工作区>/config/cadence.local.json`（已被 .gitignore 忽略），字段：`vmrun`、`vmx`、`user`、`password`、`guest_dir`、`model_lib` 等；查找顺序：环境变量 `CMOSLAB_CONFIG` → `ZCODE_PLUGIN_DATA` → `<工作区>/config/` → 插件目录 `config/`。只用普通账号，只在 `guest_dir` 下读写，不自动关机。
-- **Python**：需核对当前 `.mcp.json` 的 `command` 路径（需要 numpy、scipy、mcp）。0.6.1 仍为维护者本机固定路径，不能假定 `python_path` 配置已覆盖。详见中文使用手册。
+- **Python**：需核对当前 `.mcp.json` 的 `command` 路径（需要 numpy、scipy、mcp）。本开发分支改为 `${user_config.python_path}`（需验证目标 ZCode 的配置插值）；原 0.6.1 包仍为维护者本机固定路径。详见中文使用手册。
 - **结果目录**：`<工作区>/out/cmoslab/`（可用环境变量 `CMOSLAB_OUT` 改）。
 
 ## 命令行（不走聊天时）

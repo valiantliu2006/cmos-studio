@@ -17,12 +17,8 @@ jobs:
           node-version: '22'
       - name: Install existing plugin requirements
         run: python -m pip install -r requirements.txt
-      - name: Python unit tests
-        run: python -m unittest discover -s tests -p 'test_*layout*.py' -v
-      - name: Stage planner unit tests
-        run: python -m unittest discover -s tests -p 'test_stage_planner.py' -v
-      - name: Actual geometry and MCP entry point
-        run: python -m unittest discover -s tests -p 'test_stage_*.py' -v
+      - name: Full plugin regression, geometry, physical preview and MCP stdio
+        run: python -m unittest discover -s tests -v
       - name: JS syntax and electrical fixture smoke tests
         run: |
           node --check viewer/electrical_preflight.js

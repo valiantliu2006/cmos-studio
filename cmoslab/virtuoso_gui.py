@@ -23,6 +23,7 @@ import time
 from .vmware import Vmware
 
 MAX_IMAGE = 20 * 1024 * 1024
+FRAME_MAX_AGE = 90.0  # stale observations must not authorize input
 KEY = re.compile(r"[A-Za-z0-9_]+(?:\+[A-Za-z0-9_]+){0,3}\Z")
 DISPLAY = re.compile(r":[0-9]+(?:\.[0-9]+)?\Z")
 
@@ -187,12 +188,14 @@ printf 'CMOS_GUI_META %s %s\\n' "$geom" "$win"
             command += f" || {{ xdotool mouseup {button} >/dev/null 2>&1; return 1; }}"
         script = self._prefix() + f"""geom=$(xdotool getdisplaygeometry) || return 1
 [ "$geom" = {shlex.quote(f'{frame.width} {frame.height}')} ] || {{ echo STALE_FRAME; return 1; }}
+win=$(xdotool getactivewindow 2>/dev/null) || {{ echo STALE_FRAME; return 1; }}
+[ "$win" = {shlex.quote(frame.window)} ] && [ "$win" != 0 ] || {{ echo STALE_FRAME; return 1; }}
 {command}
 """
         rc, log = self.vm.shell(script, timeout=35)
         if rc:
             if "STALE_FRAME" in log:
-                raise GuiError("分辨率已变化，未发送输入；请重新观察")
+                raise GuiError("分辨率或前台窗口已变化，未发送输入；请重新观察")
             raise GuiError("GUI 输入未确认成功，可能已部分执行；先观察，勿盲目重试")
 
     def close(self):
@@ -349,20 +352,23 @@ class Session:
                 raise GuiError("frame_id 无效或已使用；先调用 cmos_gui_observe")
             _, old, ts = observed
             self.observed = None  # single-use, even on failure
-            if time.monotonic() - ts > 900:
+            if time.monotonic() - ts > FRAME_MAX_AGE:
                 raise GuiError("观察已过期；请重新观察")
             # Check syntax before interacting.
             input_argv(old, action, **kwargs)
-            # Operations are decoupled from the live preview: pause the
-            # broadcast, capture the *current* screen once as the reference
-            # (cursor blink / clock changes no longer reject), send, then
-            # resume the broadcast.
+            # An observed frame authorizes only that screen. Background
+            # refresh is not an implicit authorization of changed content.
+            # A blinking caret may conservatively require a new observation.
+            # The guest checks foreground window and geometry again just
+            # before X11 input; there is still a small unavoidable UI race.
             self.input_active = True
             try:
                 try:
                     ref = self._capture()
                 except Exception as ex:
                     raise GuiError(self._report(ex)) from None
+                if ref.digest != old.digest or ref.window == "0":
+                    raise GuiError("画面或前台窗口已变化，未发送输入；请重新观察")
                 self.last_action = "执行 " + action
                 try:
                     self.backend.input(ref, action, **kwargs)
