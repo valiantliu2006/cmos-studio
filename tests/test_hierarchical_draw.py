@@ -67,7 +67,10 @@ class Hierarchy(unittest.TestCase):
             self.assertEqual(r['cell_views']['top']['template'],'conventional_clock_chain')
             self.assertEqual(r['expanded_preview']['spicein_handoff']['scope'],'EXPANDED_PREVIEW_ONLY')
             self.assertNotIn('spicein',r['expanded_preview']['files'])
-            if os.environ.get('CMOSLAB_TEST_XSCHEM'):self.assertEqual(r['expanded_preview']['verification']['xschem_netlist'],'EXACT')
+            if os.environ.get('CMOSLAB_TEST_XSCHEM'):
+                self.assertEqual(r['expanded_preview']['verification']['xschem_netlist'],'EXACT')
+                self.assertEqual(r['native_xschem_hierarchy']['comparison'],'EXACT_REAL_XSCHEM_HIERARCHY')
+                self.assertTrue(Path(r['files']['native_xschem_top']).is_file())
             vm=FakeGuest();self.assertEqual(stage_guest(vm,f,r['files']['selected'],r['files']['mapping_request'])['guest_file_readback'],'EXACT_BYTES')
             Path(r['files']['selected']).write_text('tampered')
             with self.assertRaises(ValueError):stage_guest(FakeGuest(),f,r['files']['selected'],r['files']['mapping_request'])
@@ -96,7 +99,9 @@ class Hierarchy(unittest.TestCase):
                         ctx={'expected_source_sha256':f['source_sha256'],'output_name':'test'}
                         d=json.loads((await s.call_tool('cmos_hierarchy_draw',{**ARGS,**ctx})).content[0].text)
                         self.assertTrue(Path(d['files']['selected']).is_file())
-                        if os.environ.get('CMOSLAB_TEST_XSCHEM'):self.assertEqual(d['expanded_preview']['verification']['xschem_netlist'],'EXACT')
+                        if os.environ.get('CMOSLAB_TEST_XSCHEM'):
+                            self.assertEqual(d['expanded_preview']['verification']['xschem_netlist'],'EXACT')
+                            self.assertEqual(d['native_xschem_hierarchy']['comparison'],'EXACT_REAL_XSCHEM_HIERARCHY')
                         result=json.loads((await s.call_tool('cmos_hierarchy_compare_spice',{**ctx,'readback':f['hierarchy']['native_netlist']})).content[0].text)
                         self.assertEqual(result['comparison'],'EXACT_HIERARCHICAL_SPICE')
                         bad=(await s.call_tool('cmos_hierarchy_compare_spice',{**ctx,'readback':'not a netlist'})).content[0].text

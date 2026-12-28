@@ -220,9 +220,15 @@ def build(netlist,model_types,ports,top,port_directions,expected_source_sha256,d
     from .hierarchy_views import export_cell_views
     views=export_cell_views(frozen,root/'cell_views')
     files['cell_views_index']=root/'cell_views_index.json';files['cell_views_index'].write_text(json.dumps(views,indent=2),encoding='utf-8')
+    from .xschem_hierarchy import export_native_hierarchy
+    native=export_native_hierarchy(frozen,root/'native_xschem',root/'cell_views') if verify_xschem else {'comparison':'NOT_RUN','reason':'Verification disabled','native_virtuoso':'NOT_RUN'}
+    if (root/'native_xschem'/'native_hierarchy_receipt.json').is_file():files['native_hierarchy_receipt']=root/'native_xschem'/'native_hierarchy_receipt.json'
+    if native.get('comparison')=='EXACT_REAL_XSCHEM_HIERARCHY':
+        files['native_xschem_top']=root/'native_xschem'/(top+'.sch')
+        files['native_xschem_readback']=root/'native_xschem'/(native['wrapper']+'.spice')
     report=handoff_report(frozen)
     files['mapping_request']=root/'mapping_request.json';files['mapping_request'].write_text(json.dumps(report,indent=2),encoding='utf-8')
-    return {'files':{k:str(p) for k,p in files.items()},'expanded_preview':result,'cell_views':views,'hierarchy_handoff':report,'verification':frozen['verification']}
+    return {'files':{k:str(p) for k,p in files.items()},'expanded_preview':result,'cell_views':views,'native_xschem_hierarchy':native,'hierarchy_handoff':report,'verification':frozen['verification']}
 
 
 def handoff_report(frozen):

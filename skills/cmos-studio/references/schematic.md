@@ -31,3 +31,7 @@
 ## 多层次原始网表（R11）
 
 给定设计要求后由助手内部确定候选网表，不让用户手填布局。若使用多个 `.SUBCKT` 及 `X` 调用，优先 `cmos_hierarchy_prepare` → `cmos_hierarchy_draw`，保留层次/端口顺序/作用域和显式标量 PARAMS 默认值及覆盖值；绘图接口所需的模型类别和端口方向从真实已知定义取得，不猜 PDK。`unresolved_symbols` 只适合明确的未定参考，不可导入成实际电路。Xschem 展开预览有独立实际电气回读及完整来源映射，不是原生层次导入网表；图面若回退 generic，仍需按规范重排。Virtuoso 优先原生 SpiceIn：`cmos_hierarchy_spicein_stage_guest` 只复制经哈希核对的原层次网表及映射表；在真实 GUI 中仅导入全新独立库，所有子单元和器件绑定须查实，不覆盖原电路。导入后查日志/实际 schCheck，导出含每个 cell 的 PININFO 的严格 SPICE，用 `cmos_hierarchy_compare_spice` 逐端口、实例、参数比较。比较成功不等于已经实际观察过 native 日志或 PDK 验证。其他方言先明确转换和校验，不能忽略内容。
+
+### R12：可编辑的原生 Xschem 层次图
+
+`cmos_hierarchy_draw` 在可用的 Xschem 安装环境会实际创建各 cell 的 `.sch` 和由工具生成/调整的 `.sym`，并运行层次 SPICE 读回，核查真实源文件路径、每个子单元、端口顺序与 I/O/B、参数默认与覆盖值、实例及 MOS D/G/S/B。`native_xschem_hierarchy.comparison=EXACT_REAL_XSCHEM_HIERARCHY` 时通过此独立工具的电气层次复核，`native_xschem_top` 是可打开的原顶层；须保留同目录所有 `.sch/.sym`。这不是 Virtuoso OA 或真实性能验收。没有 Xschem 为 NOT_RUN，原生读回失败为 FAILED；仍可使用已有明确分图和展平独立预览，不把失败当成功。未确定尺寸仅符号参考，拒绝实际 SpiceIn 暂存。优先用真实已配置 Virtuoso 的 SpiceIn 和原始网表回读，绝不覆盖原始成功电路。

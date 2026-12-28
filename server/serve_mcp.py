@@ -551,7 +551,7 @@ def cmos_hierarchy_draw(netlist: str, model_types: dict, ports: dict, top: str,
                         port_directions: dict, expected_source_sha256: str,
                         output_name: str = "confirmed_hierarchy", unresolved_symbols: list[str] | None = None) -> str:
     """Draw a frozen hierarchy, with original selected hierarchy for native
-    SpiceIn and separate editable expanded Xschem preview + true netlist readback.
+    SpiceIn, independent expanded Xschem preview, plus editable hierarchical Xschem cells and actual native hierarchy readback if installed.
     Scope and path map are explicit. No original cell changes or performance claim.
     """
     import json,re
