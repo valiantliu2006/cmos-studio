@@ -143,3 +143,7 @@ MCP 调用的离线验证；并未实际运行 ZCode 宿主。GUI 输入现在�
 - 市场根清单使用显式 GitHub 插件源（main），既可通过 GitHub 市场注册，也可直接通过 JSON URL 注册，不依赖本机目录缓存来解析相对路径。打包离线市场仍使用本地相对路径。
 - 推荐先在 ZCode 市场源面板刷新 **cmos-studio-market**。原市场若是本地 ZIP 目录，GitHub 推送不会改变该目录。可使用仓库简写 `valiantliu2006/cmos-studio`，或备用原始清单 URL `https://raw.githubusercontent.com/valiantliu2006/cmos-studio/main/marketplace.json`，保留同名市场。不要为刷新而卸载插件或删除数据；更新在新会话中生效。参见 [ZCode 官方插件文档](https://zcode.z.ai/cn/docs/plugin)。
 - 真实本地 ZCode 仍需验证市场刷新；原生编辑器鼠标新控制流程尚在独立实验分支。
+
+## 0.7.4：真实电路拓扑优先的原理图表达
+
+专用模板依实际器件、完整端子和网络识别 CS/SF/CG/cascode、Miller 差分与负反馈、互补传输门、反相器链、主从锁存器/分频器；主要信号真实连续连接，短反馈独立走线，允许明确的远程时钟/偏置/电源同名标签。通过图面规范检查方可选用专用模板；未知电路保留明确标记的通用预览。详见 [R9 说明](docs/CONVENTIONAL_SCHEMATICS_R9.md)。它仍是只读原理图预览，不是 Virtuoso 原生生成或已通过 DRC/LVS/PEX 的版图。

@@ -69,4 +69,5 @@ class ReleasePreview(unittest.TestCase):
                             result2=json.loads(compact.content[0].text)
                             self.assertEqual(result2["verification"]["source_terminal_map"],"EXACT")
                             self.assertEqual(result2["metrics"]["wired_rail_ports"],2)
+                            self.assertTrue(result2["conventional_audit"]["all_boundary_ports_wired"])
         asyncio.run(run())
