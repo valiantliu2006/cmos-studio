@@ -1,5 +1,7 @@
 """Course entry point, isolation, and synthetic CSV measurement checks."""
 import json
+import os
+import shutil
 from pathlib import Path
 import tempfile
 import unittest
@@ -46,6 +48,12 @@ class LabTests(unittest.TestCase):
         self.assertEqual(manifest["evidence"]["exp3"]["PEX"],"NOT_RUN")
         self.assertEqual([j["status"] for j in manifest["cases"]],["LOGIC_ONLY"]*3)
         for j in manifest["cases"]:
+            self.assertIn("presentation.json",j["files"])
+            if os.environ.get("CMOSLAB_TEST_XSCHEM"):
+                self.assertEqual(j["verification"]["native_presentation"],"EXACT")
+                self.assertIn("presentation.svg",j["files"])
+                if shutil.which("inkscape"):
+                    self.assertEqual(j["verification"]["native_presentation_visual"],"RENDERED_NAME_BOXES_CLEAR")
             for name in j["files"].values():
                 self.assertTrue((Path(r["directory"])/name).is_file())
         self.assertEqual(Path(r["review"]).read_text().count("data:image/svg+xml"),3)

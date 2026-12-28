@@ -143,7 +143,7 @@ class StageDrawing(Drawing):
             for rr,dy,symbol in ((neg,-7,"−"),(pos,7,"+")):
                 self.pin(d,roles[rr],gx-6,gy+dy,"left");self.line(x-60,y+10*dy,x-50,y+10*dy)
                 self.text(x-38,y+10*dy+4,symbol,"middle")
-            self.pin(d,roles["vout"],gx+7,gy,"right");self.line(x+50,y,x+70,y)
+            self.pin(d,roles["vout" if "vout" in roles else "out"],gx+7,gy,"right");self.line(x+50,y,x+70,y)
             self.pin(d,roles[vd],gx,gy-13,"top");self.line(x,y-130,x,y-50)
             self.pin(d,roles[vs],gx,gy+13,"bottom");self.line(x,y+50,x,y+130)
             self.pin(d,roles[ob],gx+7,gy+oy,"right")

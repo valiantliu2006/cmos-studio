@@ -74,6 +74,12 @@ def _review(root, state):
             card_note+=("<p>同一网表跨卡复核："+escape(cross["model_card"]["name"])+" · "+escape(cross["status"])+
                 " · "+escape(", ".join(misses))+"</p>")
 
+        if job.get("opamp_benches"):
+            card_note+="<p>独立差模、共模、闭环与理想参考测试台已生成；真实模型和开环偏置待现场确认，未仿真。</p>"
+        for name, fixture in job.get("fixture_views",{}).items():
+            card_note+="<p>"+escape(name)+"："+escape(fixture.get("native_xschem_hierarchy",fixture.get("status","NOT_RUN")))+"；外部激励为显式端口，未仿真。</p>"
+        visual=job["verification"].get("native_presentation_visual")
+        if visual:card_note+="<p>原生展示预审："+escape(visual)+"</p>"
         hierarchy_note="<p>层次工程审查："+escape(hierarchy["status"])+"；真实 Virtuoso 待验收。</p>" if hierarchy else ""
         panels.append(f'<details open><summary>{title}　{status}</summary><p>{escape(job["request"])}</p>'
                       f'<img alt="{label}" src="data:image/svg+xml;base64,{val}"><ul>{"".join(metrics)}</ul>'
@@ -116,8 +122,21 @@ def course(experiment="all", search="de", n_scan=24, model_card="smic018_typ", m
                           miller_sizing=miller_sizing if f=="miller" else "standard")
             job.update(status=result["check"]["status"],check=result["check"],
                        verification=result["verification"],requirements=result["requirements"],
-                       parameters=result["parameters"],hierarchy=result.get("hierarchy"),
+                       parameters=result["parameters"],hierarchy=result.get("hierarchy"),opamp_benches=result.get("opamp_benches"),
                        files={k:Path(path).relative_to(root).as_posix() for k,path in result["files"].items()})
+            if f=="miller" and result.get("opamp_benches"):
+                from .opamp_bench import fixture_view
+                core_path=Path(result["files"]["core.sp"])
+                core=core_path.read_bytes().decode("utf-8")
+                job["fixture_views"]={}
+                for name,closed in (("open",False),("closed",True)):
+                    dest=core_path.parent/("opamp_fixture_"+name)
+                    try:
+                        view,paths=fixture_view(core,result["opamp_benches"],dest,closed=closed)
+                        job["fixture_views"][name]=view
+                        job["files"].update({f"opamp_fixture_{name}/{k}":Path(v).relative_to(root).as_posix() for k,v in paths.items()})
+                    except (ValueError,ArithmeticError,OSError,RuntimeError) as exc:
+                        job["fixture_views"][name]={"status":"FAILED","reason":str(exc)[:400],"native_virtuoso":"NOT_RUN"}
         except (ValueError, ArithmeticError, OSError, RuntimeError) as exc:
             job.update(status="ERROR",error=str(exc)[:400])
         _save(root,state)

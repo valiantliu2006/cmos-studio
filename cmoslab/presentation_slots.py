@@ -18,6 +18,7 @@ def port_sides(pins):
       ({"d","ck","ckn","q","qbar","vdd","vss"},{"d","ck","ckn"},{"q","qbar"},{"vdd"},{"vss"}),
       ({"clk_bias","out","vdd","vss"},{"clk_bias"},{"out"},{"vdd"},{"vss"}),
       ({"vinp","vinn","vout","vb","vdd","vss"},{"vinp","vinn"},{"vout","vb"},{"vdd"},{"vss"}),
+      ({"vinp","vinn","out","vb","vdd","vss"},{"vinp","vinn"},{"out","vb"},{"vdd"},{"vss"}),
       ({"vin_p","vin_n","vout","vspply_p","vspply_n","vref"},{"vin_p","vin_n","vref"},{"vout"},{"vspply_p"},{"vspply_n"}),
       ({"in","out","outb","vdd","vss"},{"in"},{"out","outb"},{"vdd"},{"vss"}),
     ]
@@ -170,7 +171,7 @@ def choose(devs,ports,owner,extent,stage_order=None):
     u=unique([d for d in devs if d.kind=="subckt"])
     if u and port_sides(u.ports) and len(mos)==0:
         pp={k.lower():n for k,n in u.ports.items()}
-        if "vinp" in pp: vp,vn,vo=pp["vinp"],pp["vinn"],pp["vout"]
+        if "vinp" in pp: vp,vn,vo=pp["vinp"],pp["vinn"],pp["vout"] if "vout" in pp else pp["out"]
         elif "vin_p" in pp:vp,vn,vo=pp["vin_p"],pp["vin_n"],pp["vout"]
         else:return None
         if "vb" in pp:

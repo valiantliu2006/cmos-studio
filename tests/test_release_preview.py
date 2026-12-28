@@ -52,6 +52,7 @@ class ReleasePreview(unittest.TestCase):
                             self.assertIn("cmos_design",tools)
                             self.assertIn("cmos_course",tools)
                             self.assertIn("cmos_divider_measure",tools)
+                            self.assertIn("cmos_opamp_measure",tools)
                             self.assertTrue((plugin/"commands/course.md").is_file())
                             info=await session.call_tool("cmos_help",{"topic":"course"})
                             self.assertIn("cmos_course",info.content[0].text)
@@ -64,6 +65,11 @@ class ReleasePreview(unittest.TestCase):
                             self.assertEqual(lab["cases"][0]["family"],"miller")
                             self.assertIn(lab["cases"][0]["status"],("MODEL_TARGETS_MET","CANDIDATE_UNMET"))
                             details=json.loads(Path(lab["manifest"]).read_text())
+                            case=details["cases"][0]
+                            self.assertEqual(case["opamp_benches"]["status"],"TEMPLATES_PREPARED_NOT_SIMULATED")
+                            self.assertEqual(case["fixture_views"]["closed"]["top_template"],"conventional_opamp_feedback")
+                            if os.environ.get("CMOSLAB_TEST_XSCHEM"):
+                                self.assertEqual(case["fixture_views"]["closed"]["native_xschem_hierarchy"],"EXACT_REAL_XSCHEM_HIERARCHY")
                             opamp=details["cases"][0]["check"]
                             self.assertEqual(opamp["sizing_profile"],"extended")
                             self.assertEqual(opamp["status"],"MODEL_TARGETS_MET")

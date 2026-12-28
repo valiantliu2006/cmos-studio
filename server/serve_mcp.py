@@ -235,6 +235,18 @@ def cmos_divider_measure(path: str, start_s: float, vdd_v: float = 1.8,
 
 
 @mcp.tool()
+def cmos_opamp_measure(path: str, analysis: str = "open_ac", frequency_hz: float = 1e6,
+                       start_s: float = 0.0, nominal_v: float = .9,
+                       tracking_tolerance_v: float = .02) -> str:
+    """复核真实导出CSV：open_ac/closed_ac差模复传函、3dB及实际单位增益交越；开环仅单位反馈相位裕量估计。
+    transient为稳态基波/2至5次谐波拟合；icmr从导出的全部器件工作区与输出跟随判断连续采样范围。
+    CSV列定义见实验2 opamp_benches/README.md。仅测量单次数据，不证明数据来源/PDK/验收。"""
+    from cmoslab.opamp_measure import measure
+    return _json.dumps(measure(path,analysis,frequency_hz,start_s,nominal_v,tracking_tolerance_v),
+                       ensure_ascii=False,allow_nan=False)
+
+
+@mcp.tool()
 def cmos_design(request: str, family: str = "auto", supply_v: float | None = None,
                 load_ohm: float | None = None, load_f: float | None = None,
                 frequency_hz: float | None = None, goals: dict | None = None,

@@ -1,4 +1,4 @@
-# CMOS Studio 0.7.10
+# CMOS Studio 0.7.11
 
 在 ZCode 中更新 `valiantliu2006/cmos-studio` 市场并新开会话。用 `cmos_status` 检查运行中的版本，输入 `/course all` 或让助手读取 `cmos_help(topic="course")` 执行课程任务。详见[课程流程](skills/cmos-studio/references/course.md)。
 
@@ -166,6 +166,11 @@ MCP 调用的离线验证；并未实际运行 ZCode 宿主。GUI 输入现在�
 ## 0.7.9：从自动设计直接派生可核验层次工程
 新建 DFF 和分频器在唯一拓扑识别后自动生成 INV/TG/CLKBUF/主从 DFF 层次，严格证明原候选每个器件、模型、尺寸和端子、每条网络的可逆映射，使用已安装 Xschem 实际生成可编辑层次图。保留原平坦 DUT、调参和课程 /course all；实际 Virtuoso 新工作库暂存需双摘要、真映射、实际原生回读。见 [R13](docs/NETLIST_FIRST_R13.md)。
 
+
+## 0.7.11：独立运放测试台与原生简洁图
+- 新增九个独立 SPICE 测试台（偏置、共模、开环 AC/瞬态、未补偿直流偏移的闭环、实际闭环 AC/瞬态、理想参考 AC/瞬态），保持核心网表字节一致。实际工艺模型及开环直流校准必须由现场提供，不伪造仿真。
+- 课程实验二同时生成开环与闭环两套层次原理图，保留真实核心及外部激励端口。新增 `cmos_opamp_measure`，从实际导出的 CSV 计算差模增益、带宽、相位裕度估计、瞬态和共模范围，不替代原生环路或签核。
+- 各课程候选可生成仅显示动态实例名的原生 Xschem 副本，独立回读核对网表；实际 SVG 边界与文字冲突检查（有 Inkscape 时）。原始工程不改动。参见 [操作说明](docs/OPAMP_BENCH_R15.md)。
 
 ## 0.7.10：更严格的模拟筛选
 

@@ -390,7 +390,7 @@ def clock_chain(devs,ports,ps,ns,v,g):
 def opamp_bench(devs,ports,v,g,family):
     u=next(d for d in devs if d.kind=="subckt");roles={k.lower():n for k,n in u.ports.items()}
     real="vinp" in roles
-    pos,neg,out=(roles[k] for k in ("vinp","vinn","vout")) if real else (roles[k] for k in ("vin_p","vin_n","vout"))
+    pos,neg,out=(roles[k] for k in ("vinp","vinn","vout" if "vout" in roles else "out")) if real else (roles[k] for k in ("vin_p","vin_n","vout"))
     s=Skeleton("conventional_"+family,devs,109,72)
     s.put(u,55,35,("opamp",))
     s.port("power",v,55,16);s.path(v,(55,16),(55,22))

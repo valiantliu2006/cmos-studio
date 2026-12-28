@@ -381,10 +381,11 @@ def design(request, *, family="auto", supply_v=None, load_ohm=None, load_f=None,
     d["verification"]=dict(**exported["verification"],source_terminals=len(result["source_terminals"]),
                            source_sha256=exported["source_sha256"],template=result["presentation_template"])
     hierarchy_files={}
-    if d["family"]=="miller" and d["verification"]["template"]=="conventional_miller_differential":
-        from .xschem_backend import miller_presentation
+    if d["family"]!="custom":
+        from .xschem_backend import miller_presentation, compact_presentation, native_presentation_svg
         try:
-            presentation=miller_presentation(frozen["stage_spec"],exported["files"]["xschem"],path/"presentation")
+            presentation_builder=miller_presentation if (d["family"]=="miller" and d["verification"]["template"]=="conventional_miller_differential") else compact_presentation
+            presentation=presentation_builder(frozen["stage_spec"],exported["files"]["xschem"],path/"presentation")
             d["verification"]["native_presentation"]=presentation["verification"]["xschem_netlist"]
             if presentation["verification"]["xschem_netlist"]!="FAILED":
                 hierarchy_files["presentation.sch"]=str(path/"presentation"/"schematic.sch")
@@ -392,6 +393,17 @@ def design(request, *, family="auto", supply_v=None, load_ohm=None, load_f=None,
             for name in ("schematic.spice","xschem_netlist.log"):
                 if (path/"presentation"/name).is_file():
                     hierarchy_files["presentation_"+name]=str(path/"presentation"/name)
+            if presentation["verification"]["xschem_netlist"]=="EXACT":
+                try:
+                    visual=native_presentation_svg(path/"presentation",presentation["dynamic_instance_labels"])
+                except (ValueError,ArithmeticError,OSError,RuntimeError,SyntaxError,subprocess.SubprocessError) as exc:
+                    visual={"status":"REVIEW","reason":str(exc)[:300]}
+                (path/"presentation"/"visual.json").write_text(json.dumps(visual,ensure_ascii=False,indent=2),encoding="utf-8")
+                d["verification"]["native_presentation_visual"]=visual["status"]
+                hierarchy_files["presentation_visual.json"]=str(path/"presentation"/"visual.json")
+                if (path/"presentation"/"presentation.svg").is_file():
+                    hierarchy_files["presentation.svg"]=str(path/"presentation"/"presentation.svg")
+            else:d["verification"]["native_presentation_visual"]="NOT_RUN"
         except (ValueError,ArithmeticError,OSError,RuntimeError,subprocess.SubprocessError) as exc:
             d["verification"]["native_presentation"]="FAILED"
             d["verification"]["native_presentation_reason"]=str(exc)[:300]
@@ -399,12 +411,17 @@ def design(request, *, family="auto", supply_v=None, load_ohm=None, load_f=None,
         from .derive_hierarchy import export_design_hierarchy
         try:
             derived=export_design_hierarchy(frozen,d["family"],path/"derived_hierarchy")
-            hierarchy_files=derived.pop("files",{})
+            hierarchy_files.update(derived.pop("files",{}))
             d["hierarchy"]=derived
         except (ValueError,ArithmeticError,OSError,RuntimeError) as exc:
             # Preserve the independently confirmed flat design. Do not
             # publish partial native hierarchy artifacts as an accepted sidecar.
             d["hierarchy"]={"status":"DERIVATION_FAILED","reason":str(exc)[:400],"native_virtuoso":"NOT_RUN"}
+    if d["family"]=="miller":
+        from .opamp_bench import build as build_opamp_bench
+        bench,bench_paths=build_opamp_bench(core,frozen["stage_spec"],req,d["parameters"],path/"opamp_benches")
+        d["opamp_benches"]=bench
+        hierarchy_files.update(bench_paths)
     sheets={}
     files={"design.sp":d["netlist"],"core.sp":core}
     if d["family"] in ("div2","dff"):
@@ -417,9 +434,9 @@ def design(request, *, family="auto", supply_v=None, load_ohm=None, load_f=None,
     files["design.json"]=json.dumps(sanitize(dict(requirements=req,**d)),ensure_ascii=False,allow_nan=False,indent=2)
     if d["family"]=="div2":files["rf_bench.sp"]=rf_testbench(req)
     for filename,value in files.items():
-        (path/filename).write_text(value,encoding="utf-8")
+        (path/filename).write_bytes(value.encode("utf-8"))
     return sanitize(dict(requirements=req,family=d["family"],check=d["check"],verification=d["verification"],
-                  parameters=d["parameters"],hierarchy=d.get("hierarchy"),files={**{n:str(path/n) for n in files},**{Path(v).name:v for v in exported["files"].values()},**hierarchy_files}))
+                  parameters=d["parameters"],hierarchy=d.get("hierarchy"),opamp_benches=d.get("opamp_benches"),files={**{n:str(path/n) for n in files},**{Path(v).name:v for v in exported["files"].values()},**hierarchy_files}))
 
 
 if __name__=="__main__":

@@ -36,3 +36,6 @@
 0.7.10: 模拟课程预筛可显式调用 cmos_course(experiment="exp2",model_card="smic018_tt")，默认仍为典型量级 smic018_typ。记录工艺卡与实际模型结果；不能替代本机 Spectre。
 
 课程新建 EXP2 默认 miller_sizing="extended"，可显式选 standard 保留旧模板。两者不替换原有实验电路。看同一尺寸跨卡结果 model_crosscheck；任何分歧与低过驱动模型敏感性均须实际 PDK 下重新调参、检查全部 MOS 工作区，并按课程原指标量测，不能把模型筛选结果写成实验实测。
+
+### 运放独立测试台（0.7.11）
+实验二 manifest 的 `opamp_benches` 提供九个测试台和核心哈希，`fixture_views` 提供开环、闭环层次原理图与独立回读。先使用实际模型和偏置跟随器校准开环，保留未校准闭环的真实结果，再运行单独的直流校准对照；不得用后者覆盖前者。按照测试台 README 导出 CSV，调用 `cmos_opamp_measure`。所有原生 Virtuoso/Spectre/物理验证仍需现场证据。

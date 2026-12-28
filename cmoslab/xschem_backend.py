@@ -286,3 +286,199 @@ def miller_presentation(spec, original, destination):
           "note":"Exact device properties preserved; name labels only. Original is the editable source. No Cadence signoff."}
     (dst/"presentation.json").write_text(json.dumps(info,ensure_ascii=False,indent=2),encoding="utf-8")
     return info
+
+
+def compact_presentation(spec, original, destination):
+    """Create a second native name-only view, not an edit to the source.
+
+    Conservative world-coordinate obstacle boxes include actual wire segments,
+    standard device bodies, existing net labels, and already placed names.
+    No arbitrary source scripts, symbol modifications, or rounded values.
+    The layout check is geometric estimation; actual native netlist and visual
+    review remain separate evidence. Fail closed when no nearby clear box fits.
+    """
+    import hashlib
+    from .confirmed_draw import atom
+    source=Path(original).read_bytes();text=source.decode("utf-8")
+    dst=Path(destination)
+    expected={d["name"]:d["kind"] for d in spec["devices"]}
+    if not expected or len(expected)>256:
+        raise ValueError("Unsupported compact presentation inventory")
+    component=re.compile(r"^(C \{devices/([A-Za-z0-9_]+)\.sym\} (-?\d+) (-?\d+) (\d+) (\d+) \{name=([^ ]+).*?)\}$")
+    wire_pattern=re.compile(r"^N (-?\d+) (-?\d+) (-?\d+) (-?\d+) \{.*\}$")
+    seen={};lines=[];obstacles=[]
+    def rect(x1,y1,x2,y2,pad=0):
+        return (min(x1,x2)-pad,min(y1,y2)-pad,max(x1,x2)+pad,max(y1,y2)+pad)
+    def overlap(a,b):
+        return max(a[0],b[0])<=min(a[2],b[2]) and max(a[1],b[1])<=min(a[3],b[3])
+    for line in text.splitlines():
+        m=component.fullmatch(line);w=wire_pattern.fullmatch(line)
+        if m:
+            sym=m[2];x,y,r,f=map(int,m.group(3,4,5,6));name=atom(m[7],"presentation instance")
+            if r not in range(4) or f not in (0,1):
+                raise ValueError("Unexpected native orientation")
+            if name in expected:
+                kind=expected[name]
+                if name in seen or SYMBOLS[kind][0]!=sym or "hide_texts=" in line or len(name)>24:
+                    raise ValueError("Unexpected primitive in compact view")
+                seen[name]=(x,y)
+                # Known native symbol footprint + terminal padding.
+                half_width=24 if kind in ("nmos","pmos") else 18
+                pts=[transform(q,r,f) for q in ((-half_width,-31),(half_width,31),(-half_width,31),(half_width,-31))]
+                obstacles.append(rect(x+min(q[0] for q in pts),y+min(q[1] for q in pts),
+                                      x+max(q[0] for q in pts),y+max(q[1] for q in pts),3))
+                line=m[1]+" hide_texts=true}"
+            elif sym in ("lab_pin","lab_wire","ipin","opin","iopin"):
+                found=re.search(r"\blab=([^\s}]+)",line)
+                if not found:
+                    raise ValueError("Missing native label value")
+                label=atom(found.group(1),"native net label")
+                # Existing symbol labels are not modified. Use the actual
+                # orientation of the native port and an oversized text box.
+                width=12*len(label)+24
+                if sym=="lab_wire":
+                    # lab_wire label text is above the selected segment,
+                    # with small rotation-dependent anchor inset.
+                    raw=(-width-8,-28,8,4)
+                else:
+                    # lab_pin/ipin print leftward, opin/iopin rightward.
+                    raw=(-width,-22,9,12) if sym in ("lab_pin","ipin") else (-9,-22,width,12)
+                a,b,c,d=raw
+                pts=[transform(q,r,f) for q in ((a,b),(a,d),(c,b),(c,d))]
+                obstacles.append(rect(x+min(q[0] for q in pts),y+min(q[1] for q in pts),
+                                      x+max(q[0] for q in pts),y+max(q[1] for q in pts),2))
+            else:
+                raise ValueError("Unknown symbol in compact view")
+        elif w:
+            obstacles.append(rect(*map(int,w.groups()),pad=3))
+        elif line.startswith(("C ","N ","T ","L ","B ","A ","P ")):
+            raise ValueError("Unknown native geometry in compact view")
+        lines.append(line)
+    if set(seen)!=set(expected):raise ValueError("Compact presentation inventory mismatch")
+    labels=[];placed=[]
+    # Give long names first access to the more constrained nearby boxes.
+    for name,(x,y) in sorted(seen.items(),key=lambda item:(-len(item[0]),item[0])):
+        width=max(18,8*len(name)+5);height=16
+        candidates=[]
+        for dx in range(-100,101,5):
+            for dy in range(-100,101,5):
+                u=x+dx;v=y+dy
+                box=rect(u-2,v-4,u+width+2,v+height+4)
+                # The label center should belong to this device rather than
+                # a closer adjacent device. Avoid labels far from the symbol.
+                mid=(u+width/2,v+height/2)
+                dist=lambda z:abs(mid[0]-z[0])+abs(mid[1]-z[1])
+                own=dist((x,y))
+                if own>105 or any(dist(pos)<own-1 for other,pos in seen.items() if other!=name):
+                    continue
+                if not any(overlap(box,o) for o in obstacles):
+                    candidates.append((own,abs(dy+23),abs(dx-30),u,v,box))
+        if not candidates:
+            raise ValueError("No clear native label box for "+name)
+        _,_,_,u,v,box=min(candidates)
+        obstacles.append(box);placed.append({"instance":name,"position":[u,v],"estimated_box":list(box)})
+        labels.append(f"T {{@name}} {u} {v} 0 0 0.23 0.23 {{floater={name}}}")
+    dst.mkdir(parents=True,exist_ok=False)
+    sch=dst/"schematic.sch";sch.write_bytes(("\n".join(lines+labels)+"\n").encode("utf-8"))
+    verified=verify_directory(spec,dst)
+    if Path(original).read_bytes()!=source:raise ValueError("Original editable schematic changed")
+    info={"scope":"native_name_only_presentation_copy","source_sha256":hashlib.sha256(source).hexdigest(),
+        "presentation_sha256":hashlib.sha256(sch.read_bytes()).hexdigest(),"dynamic_instance_labels":sorted(seen),
+        "geometric_layout":{"method":"conservative_native_world_coordinate_boxes","status":"ESTIMATED_CLEAR_BOXES",
+                            "visual_review":"NOT_RUN","placements":placed},
+        "verification":verified,"note":"Exact device properties preserved; name labels only. Original is the editable source. No Cadence signoff."}
+    (dst/"presentation.json").write_text(json.dumps(info,ensure_ascii=False,indent=2),encoding="utf-8")
+    return info
+
+
+def native_presentation_svg(destination, names):
+    """Actual Xschem print with explicit padded world bounds.
+
+    If Inkscape is installed, measure actual rendered text/path boxes rather
+    than trusting the layout heuristic. Certifies only label-box readability
+    (and visible text inside the exported viewport), not electrical behavior.
+    """
+    import math
+    import xml.etree.ElementTree as ET
+    dst=Path(destination).resolve()
+    exe=shutil.which("xschem")
+    if not exe:return {"status":"NOT_RUN","reason":"Xschem is not installed"}
+    content=(dst/"schematic.sch").read_text(encoding="utf-8")
+    points=[]
+    for m in re.finditer(r"(?m)^(?:C \{[^}]+\}|T \{[^}]+\}) (-?\d+) (-?\d+)",content):
+        points.append(tuple(map(int,m.groups())))
+    for m in re.finditer(r"(?m)^N (-?\d+) (-?\d+) (-?\d+) (-?\d+)",content):
+        a,b,c,d=map(int,m.groups());points.extend(((a,b),(c,d)))
+    if not points:return {"status":"FAILED","reason":"No native geometry for padded print"}
+    x=min(a for a,b in points)-160;y=min(b for a,b in points)-120
+    r=max(a for a,b in points)+160;b=max(b for a,b in points)+120
+    # Fit aspect ratio exactly enough to avoid clipping the left input labels
+    # as seen with old 1000x700 default SVG export.
+    spanx,spany=r-x,b-y
+    scale=min(1.4,3200/max(spanx,spany))
+    width=max(400,math.ceil(spanx*scale));height=max(400,math.ceil(spany*scale))
+    svg=dst/"presentation.svg"
+    if svg.exists():raise ValueError("Refusing to reuse presentation SVG")
+    command=f"xschem print svg presentation.svg {width} {height} {x} {y} {r} {b}"
+    proc=subprocess.run([exe,"-x","-q","--tcl","set text_svg 1","--command",command,"schematic.sch"],
+                        cwd=dst,check=False,capture_output=True,text=True,timeout=40)
+    (dst/"presentation_render.log").write_text(proc.stdout+"\n"+proc.stderr,encoding="utf-8")
+    if proc.returncode or not svg.is_file():
+        return {"status":"FAILED","reason":"Native Xschem SVG export failed","exit_code":proc.returncode}
+    root=ET.parse(svg);objects={};text_ids={}
+    if root.getroot().get("width")!=str(width) or root.getroot().get("height")!=str(height):
+        return {"status":"REVIEW","reason":"Native SVG viewport does not match requested padded print"}
+    for i,e in enumerate(root.getroot().iter()):
+        tag=e.tag.rsplit("}",1)[-1]
+        if tag=="text" or (tag in ("path","rect","circle","line","polygon","polyline") and e.get("class") in ("l1","l4","l5")):
+            key=f"cmos_review_{i}";e.set("id",key)
+            objects[key]=(tag,e.get("class"),"".join(e.itertext()).strip() if tag=="text" else "")
+            if tag=="text":text_ids.setdefault(objects[key][2],[]).append(key)
+    missing=[n for n in names if len(text_ids.get(n,[]))!=1]
+    if missing:return {"status":"REVIEW","reason":"Native SVG name inventory mismatch","missing_or_ambiguous":missing}
+    inkscape=shutil.which("inkscape")
+    if not inkscape:return {"status":"NAMES_RENDERED_BOXES_NOT_RUN","native_svg":"presentation.svg","name_count":len(names)}
+    q=dst/"_presentation_bbox_query.svg"
+    if q.exists():raise ValueError("Refusing to reuse SVG bbox query")
+    root.write(q,encoding="utf-8",xml_declaration=True)
+    try:
+        result=subprocess.run([inkscape,"--query-all",q.name],cwd=dst,check=False,capture_output=True,text=True,timeout=40)
+        if result.returncode:return {"status":"REVIEW","reason":"Inkscape bbox query failed","native_svg":"presentation.svg"}
+        boxes={}
+        for line in result.stdout.splitlines():
+            tok=line.split(",")
+            if len(tok)==5 and tok[0] in objects:
+                a,b,w,h=map(float,tok[1:])
+                if not all(math.isfinite(v) for v in (a,b,w,h)):raise ValueError("Nonfinite rendered bbox")
+                boxes[tok[0]]=(a,b,a+w,b+h)
+        def overlap(a,b):
+            # Positive-area intersection; a touching boundary is not overlap.
+            return min(a[2],b[2])-max(a[0],b[0])>.1 and min(a[3],b[3])-max(a[1],b[1])>.1
+        wanted={text_ids[n][0] for n in names}
+        missing_boxes=[objects[k][2] for k in wanted if k not in boxes]
+        missing_objects=[k for k in objects if k not in boxes]
+        overlaps=[]
+        for k in sorted(wanted):
+            if k not in boxes:continue
+            a=boxes[k]
+            for other,b in boxes.items():
+                if other==k or (other in wanted and other<k):continue
+                if overlap(a,b):
+                    tag,layer,label=objects[other]
+                    overlaps.append({"name":objects[k][2],"other":label if tag=="text" else tag+":"+str(layer)})
+        clipped=[objects[k][2] for k,a in boxes.items() if objects[k][0]=="text" and
+                 (a[0]<-.1 or a[1]<-.1 or a[2]>width+.1 or a[3]>height+.1)]
+        text_pairs=[]
+        text_keys=[k for k in boxes if objects[k][0]=="text"]
+        for i,k in enumerate(text_keys):
+            for other in text_keys[i+1:]:
+                if overlap(boxes[k],boxes[other]):
+                    text_pairs.append([objects[k][2],objects[other][2]])
+        bad=bool(missing_boxes or missing_objects or overlaps or clipped or text_pairs)
+        return {"status":"REVIEW" if bad else "RENDERED_NAME_BOXES_CLEAR",
+            "scope":"ACTUAL_XSCHEM_SVG_AND_INKSCAPE_TEXT_WIRE_DEVICE_BOXES_ONLY",
+            "native_svg":"presentation.svg","name_count":len(wanted),"missing_boxes":missing_boxes,
+            "name_overlaps":overlaps,"all_text_overlaps":text_pairs,"clipped_text":clipped,
+            "queried_object_count":len(boxes),"missing_rendered_objects":missing_objects,"viewport":[width,height],
+            "world_area":[x,y,r,b],"electrical_signoff":"NOT_RUN"}
+    finally:q.unlink(missing_ok=True)
