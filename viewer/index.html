@@ -12,7 +12,7 @@
 <label>高度优化轮数 <input id="iterations" type="number" min="0" max="150" value="24"></label>
 <div class="actions"><button id="build">生成布局</button><button id="optimize">优化高度</button><button id="reset">重置高度</button></div>
 </section>
-<section><h3>视图选项</h3><label><input id="labels" type="checkbox" checked> 显示网络标签</label><label><input id="devices" type="checkbox" checked> 显示级内器件</label><label><input id="showRoutes" type="checkbox" checked> 显示级间连线</label><label>缩放 <input id="zoom" type="range" min="50" max="180" value="100"></label></section>
+<section><h3>课程实验诊断样例</h3><div class="actions"><button data-fixture="exp1_common_source.json">EXP1 共源级</button><button data-fixture="exp2_two_stage_opamp.json">EXP2 运放</button><button data-fixture="exp3_divider_blocks.json">EXP3 分频器</button></div><small>使用本地 HTTP 服务加载；EXP1 为代表性拓扑，EXP3 为功能块模型，非原始晶体管网表。</small></section><section><h3>视图选项</h3><label><input id="labels" type="checkbox" checked> 显示网络标签</label><label><input id="devices" type="checkbox" checked> 显示级内器件</label><label><input id="showRoutes" type="checkbox" checked> 显示级间连线</label><label>缩放 <input id="zoom" type="range" min="50" max="180" value="100"></label></section>
 <section><h3>输入 / 输出</h3><textarea id="json" spellcheck="false" aria-label="电路 JSON"></textarea><div class="actions"><button id="apply">应用 JSON</button><button id="exportSvg">导出 SVG</button><button id="exportJson">导出布局 JSON</button></div></section>
 <section><h3>诊断信息</h3><pre id="diagnostics"></pre><small>红色表示实际线段交叉或接触风险；同一网络的重合不计入不同网络冲突。交叉检查不等于 DRC。</small></section>
 </aside><div class="work"><div class="stats"><div class="stat">级数<b id="stageStat">—</b></div><div class="stat">网络数<b id="netStat">—</b></div><div class="stat">跨网交叉<b id="crossStat">—</b></div><div class="stat">线段长度<b id="lengthStat">—</b></div><div class="stat">标签连接<b id="labelStat">—</b></div></div><div class="canvas" id="viewport"><svg id="drawing" xmlns="http://www.w3.org/2000/svg"></svg></div><div class="legend">蓝色：相邻级连接　橙色虚线：反馈　绿色：弹性网段　红色：跨网交叉　拖动级的背景框可调整高度。长距离反馈以同名标签表示。</div></div></main>
@@ -166,6 +166,7 @@ function render(){
   geometry={electricalPreflight:electrical,stageCenters:{...centers},connections:links,polylineRoutes:routes,feedbackLabels,crossings:crosses,totalManhattanLength:length,verification:{geometricCrossingsChecked:'interstage polylines only',DRC:'NOT_RUN',LVS:'NOT_RUN',PEX:'NOT_RUN'}};
 }
 function download(name,data,type){const blob=new Blob([data],{type}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
+document.querySelectorAll('[data-fixture]').forEach(btn=>btn.addEventListener('click',async()=>{try{const res=await fetch('./fixtures/'+btn.dataset.fixture);if(!res.ok)throw Error('HTTP '+res.status);$('json').value=JSON.stringify(await res.json(),null,2);$('sample').value='custom';apply()}catch(e){$('status').textContent='无法加载样例：请使用 python -m http.server 8765 启动服务。'+e.message}}));
 $('sample').addEventListener('change',build);$('build').onclick=build;$('apply').onclick=apply;$('optimize').onclick=optimize;$('reset').onclick=()=>{centers={...baseline};render()};
 ['labels','devices','showRoutes','zoom'].forEach(id=>$(id).addEventListener('input',render));
 $('exportSvg').onclick=()=>download('stage-layout.svg',new XMLSerializer().serializeToString($('drawing')),'image/svg+xml');
