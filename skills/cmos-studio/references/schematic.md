@@ -24,3 +24,6 @@
     python -m unittest discover -s tests -v
 
 覆盖仓库两级米勒运放、四种基本放大器、反相器反馈锁存结构、受控源、长层级网名、旧结果隔离以及人为错误交叉。测试比较网表与 SVG 的每个端口、所有实体连线异网占用、每个连接岛的标签；宽版与窄版单独检查。
+
+## 从设计要求直接到可编辑原理图（网表先行）
+不要求用户填写 stage 或几何 JSON。内部形成能够解释、可分析的完整候选电路网表，必要时先使用 cmos_analyze / cmos_optimize 验证指标；冻结最终候选：`cmos_netlist_drawing_prepare`，检查其返回的精确设备和端子，再把相同 netlist/model_types/ports 与返回 digest 交给 `cmos_confirmed_netlist_draw`。输出标准 Xschem 可编辑 .sch 和只读图，真实 Xschem 在 PATH 时自动电气读回，比对失败不得接受。网表未验证性能时如实指出；不要要求用户手动分组或复制自己的中间 JSON。若目标为实际 Virtuoso，**优先原生 File → Import → SPICE (SpiceIn)**，使用生成的 confirmed.spi 和 mapping_request.json；`cmos_spicein_stage_guest` 只复制到已运行 VM。用 GUI observe 验证实际表单及本机 PDK/CDF mapping，导入全新工作库，检查日志/原生 schCheck/网表读回；不覆盖原始 cell。实机不可用时仅交付导入资料并标明 NOT_RUN。

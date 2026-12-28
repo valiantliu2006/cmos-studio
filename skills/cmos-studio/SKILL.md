@@ -51,3 +51,6 @@ description: >-
 - 用户要求开启/显示插件工作台时（还未指定电路亦可）先调用 `cmos_display(action="open")`，这不启动 VM 或计算。
 - 启动调参、GUI、生成报告或主动打开工作台时，若工具返回 `CMOS_DISPLAY_OPEN`，下一步使用 ZCode 官方 Browser Use 打开该完整本地 URL；已有工作台标签应复用并导航到指定视图，没有则新建标签（自动展开右侧面板）。确认实际页面可见后继续任务。不要只在聊天贴出 URL，也不要启动系统浏览器。
 - 没有标记时尊重自动展开关闭设置。主动关闭窗口不停止 VM/计算；不因 status / observe / edit / 轮询而反复抢焦点。若无法使用官方 Browser Use，说明限制，提供手动 URL。详见 `cmos_help(topic="display")`。
+
+### 自动绘制需求驱动的电路（R10）
+收到“给定要求后自动画电路图”或“根据确认网表自动绘制”时，先在内部确定候选电路网表，再调用 `cmos_netlist_drawing_prepare` 与 `cmos_confirmed_netlist_draw`，不把 stage/布局 JSON 工作转交用户。需要 Virtuoso 真正原生图时优先使用成熟的 Cadence SpiceIn 导入器，按 `cmos_help(topic="schematic")` 的新流程操作；必须严格区分 Xschem 实际网表读回和 Virtuoso 实机验收，后者只有真实日志与电气回读才能认定成功。
