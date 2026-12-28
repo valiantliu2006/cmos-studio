@@ -22,7 +22,7 @@ class NetSegment:
 
 def elastic_plan(spec: dict, iterations: int = 24, stage_gap: int = 240) -> dict:
     from .stage_planner import stage_plan
-    from .layout_planner import validate
+    from .layout_planner import validate, _norm
     if not 1 <= iterations <= 200:
         raise ValueError("iterations must be in 1..200")
     ds, ports = validate(spec)
@@ -41,9 +41,9 @@ def elastic_plan(spec: dict, iterations: int = 24, stage_gap: int = 240) -> dict
     outputs = defaultdict(list)
     for sid, b in blocks.items():
         for net in b.get("inputs", []):
-            inputs[str(net)].append(sid)
+            inputs[_norm(net)].append(sid)
         for net in b.get("outputs", []):
-            outputs[str(net)].append(sid)
+            outputs[_norm(net)].append(sid)
     links = []
     for net, producers in outputs.items():
         for a in producers:
@@ -77,7 +77,7 @@ def elastic_plan(spec: dict, iterations: int = 24, stage_gap: int = 240) -> dict
         y = round(ys[sid])
         for side, nets in (("in", blocks[sid].get("inputs", [])),
                            ("out", blocks[sid].get("outputs", []))):
-            for idx, net in enumerate(dict.fromkeys(map(str, nets))):
+            for idx, net in enumerate(dict.fromkeys(map(_norm, nets))):
                 # Segment spans a finite interval, so attachments can move.
                 cy = y + (idx - (len(nets)-1)/2) * 44
                 segments.append(NetSegment(net, sid, side,
