@@ -95,3 +95,14 @@ python -m cmoslab.api analyze examples/two_stage_miller.sp
 在插件详情配置中启用“默认展开工作台”（默认已开）。确认 ZCode 官方 Browser Use 插件和设置 → 浏览器控制中的内置浏览器控制已开启，并新建任务。发送 `/workbench` 或“打开 CMOS Studio 工作台”，先显示空工作台，不启动虚拟机或计算。启动调参、Virtuoso 或生成报告时会要求助手通过 Browser Use 立即打开/复用同一标签，宿主自动展开右侧面板；标签内切换三种视图。直接 URL/报告文件仍保留。关闭默认展开可手动打开，不影响计算。
 
 ZCode 未公开安装/启用开关直接展开原生窗口的 API；实际展开发生在助手创建浏览器标签时。SessionStart 和 PostToolUse hook 是辅助上下文（Node 在 PATH 时可运行），不启动外部浏览器。详细行为和限制参见 `cmos_help(topic="display")`。
+
+### Experimental automatic layout preview (feature branch)
+
+`cmos_layout_plan` draws stage-aware schematics. The separate
+`cmos_physical_plan_preview` and `cmos_auto_physical_preview` tools are
+experimental **abstract metal previews**, not native Virtuoso Layout
+generators. The automated version needs exact caller-selected master
+geometry, pin access, orientation and technology rules, but not device
+coordinates. See [automatic placement](docs/PHYSICAL_AUTO_R3.md) and
+[measured synthetic results](docs/PHYSICAL_AUTO_MEASUREMENTS_20261228.md).
+No DRC/LVS/PEX has been run, and it never writes an actual CAD cell.

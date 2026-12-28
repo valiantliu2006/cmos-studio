@@ -105,7 +105,7 @@ def _tech(tech):
     return pitch,layers,links,{v["name"]:v for v in vias},cuts
 
 
-def _extract(spec, tech, placement, ports, bounds):
+def _extract(spec, tech, placement, ports, bounds, rail_trunks=None):
     pitch,layers,links,vias,cuts=_tech(tech)
     devices, declared=validate(spec)
     _require(bool(devices),"empty physical circuit")
@@ -170,8 +170,24 @@ def _extract(spec, tech, placement, ports, bounds):
     for p in pins:
         _require(not any(o["layer"]==p["layer"] and _touch(o["rect"],p["rect"]) for o in obstacles),
                  "declared pin overlaps routing obstruction")
-    return dict(bounds=bounds,pitch=pitch,layers=layers,links=links,vias=vias,pins=pins,
-                obstacles=obstacles,instances=instances)
+    ctx=dict(bounds=bounds,pitch=pitch,layers=layers,links=links,vias=vias,pins=pins,
+             obstacles=obstacles,instances=instances,rail_trunks=[])
+    rail_trunks=[] if rail_trunks is None else rail_trunks
+    _require(isinstance(rail_trunks,list),"rail_trunks must be an explicit list")
+    used=set()
+    for w in rail_trunks:
+        net=w.get("net"); layer=w.get("layer");a=w.get("a");b=w.get("b")
+        _require(layer in layers and net not in used and isinstance(a,(list,tuple)) and isinstance(b,(list,tuple))
+                 and len(a)==len(b)==2 and a[1]==b[1] and a[0]<b[0],
+                 "rail trunk requires unique net and ordered horizontal endpoints")
+        used.add(net)
+        p=[p for p in pins if p["kind"]=="port" and p["net"]==net and p["id"][0] in ("power","ground")]
+        _require(len(p)==1 and p[0]["access"][0]==layer and p[0]["access"][2]==a[1]
+                 and a[0]<=p[0]["access"][1]<=b[0],"rail trunk must touch exact declared supply port")
+        shape0=_wire(layer,a,b,net,ctx)
+        _require(_inside(shape0["rect"],bounds),"rail trunk outside bounds")
+        ctx["rail_trunks"].append(dict(net=net,layer=layer,a=tuple(a),b=tuple(b)))
+    return ctx
 
 
 def _wire(layer,a,b,net,ctx):
@@ -276,6 +292,15 @@ def _audit(ctx,wires,vias):
         _require(v["net"] in known,"unknown via net")
         a,b,c=_via(v["via"],v["x"],v["y"],v["net"],ctx)
         bridges.append((len(metal),len(metal)+1));metal += [a,b];cuts.append(c)
+    # A declared trunk is not a label or extra source pin: its complete
+    # centerline must be covered by actual same-layer same-net metal wires.
+    for rail in ctx.get("rail_trunks",[]):
+        lo,hi=rail["a"][0],rail["b"][0]; y=rail["a"][1]
+        intervals=sorted((min(w["a"][0],w["b"][0]),max(w["a"][0],w["b"][0]))
+            for w in wires if w["net"]==rail["net"] and w["layer"]==rail["layer"] and w["a"][1]==w["b"][1]==y)
+        for a,b in intervals:
+            if a<=lo<=b:lo=max(lo,b)
+        _require(lo>=hi,"declared power/ground trunk is missing actual continuous metal")
     shapes=metal+cuts
     parent=list(range(len(metal)))
     def root(i):
@@ -303,17 +328,20 @@ def _audit(ctx,wires,vias):
     return {"known_nets":len(groups),"source_terminals":len(ctx["pins"]),
             "isolated_nets":0,"cross_net_conflicts":0,"obstruction_conflicts":0,
             "wire_count":len(wires),"via_count":len(vias),
+            "rail_trunk_count":len(ctx.get("rail_trunks",[])),
             "wire_length_dbu":sum(abs(w["a"][0]-w["b"][0])+abs(w["a"][1]-w["b"][1]) for w in wires),
             "drc":"NOT_RUN","lvs":"NOT_RUN","pex":"NOT_RUN"}
 
 
-def audit(spec,technology,placement,ports,bounds,result):
-    ctx=_extract(spec,technology,placement,ports,bounds)
+def audit(spec,technology,placement,ports,bounds,result,rail_trunks=None):
+    ctx=_extract(spec,technology,placement,ports,bounds,rail_trunks)
     def normalized(x):
         return json.dumps(x,sort_keys=True,separators=(",",":"))
     expected={"scope":technology["scope"],"technology":technology["name"],
               "dbu_per_micron":technology["dbu_per_micron"],"bounds":ctx["bounds"],
               "instances":ctx["instances"],"pins":ctx["pins"],"native_write":False}
+    if ctx["rail_trunks"] or "rail_trunks" in result:
+        expected["rail_trunks"]=ctx["rail_trunks"]
     for k,v in expected.items():
         _require(normalized(result.get(k))==normalized(v),f"preview source identity mismatch: {k}")
     return _audit(ctx,result["wires"],result["vias"])
@@ -327,9 +355,20 @@ def _connect(ctx, order):
         _require(index.allowed(p),"source pin/port obstruction or cross-net spacing violation")
         index.add(p); bynet[p["net"]].append(p["access"])
     wires=[];vias=[];existing=set()
+    rail_nodes={}
+    # Reserve all actual supply tracks before routing signal nets, including
+    # every grid tap along the trunk (not merely its endpoints).
+    for w in ctx["rail_trunks"]:
+        shape=_wire(w["layer"],w["a"],w["b"],w["net"],ctx)
+        _require(index.allowed(shape),"rail trunk conflicts with other net or obstruction")
+        index.add(shape);wires.append(w)
+        rail_nodes[w["net"]]={(w["layer"],x,w["a"][1])
+                               for x in range(w["a"][0],w["b"][0]+1,ctx["pitch"])}
     for net in order:
         points=sorted(set(bynet[net]))
-        tree={points.pop(0)}
+        tree=set(rail_nodes.get(net,[]))
+        if not tree:tree={points.pop(0)}
+        else:points=[p for p in points if p not in tree]
         while points:
             p=min(points,key=lambda s:(min(abs(s[1]-t[1])+abs(s[2]-t[2])+(s[0]!=t[0])*ctx["pitch"] for t in tree),s))
             points.remove(p)
@@ -364,8 +403,8 @@ def _connect(ctx, order):
     return merged,vias
 
 
-def plan(spec,technology,placement,ports,bounds):
-    ctx=_extract(spec,technology,placement,ports,bounds)
+def plan(spec,technology,placement,ports,bounds,rail_trunks=None):
+    ctx=_extract(spec,technology,placement,ports,bounds,rail_trunks)
     groups=defaultdict(list)
     for p in ctx["pins"]:groups[p["net"]].append(p["access"])
     def span(n):
@@ -392,15 +431,16 @@ def plan(spec,technology,placement,ports,bounds):
     return {"scope":technology["scope"],"technology":technology["name"],
             "dbu_per_micron":technology["dbu_per_micron"],"bounds":ctx["bounds"],
             "instances":ctx["instances"],"pins":ctx["pins"],"wires":wires,"vias":vias,
+            "rail_trunks":ctx["rail_trunks"],
             "verification":metrics,"native_write":False,
             "optimization":{"objective":"wire_length_dbu + 4*pitch*via_count; tie: segment count",
                             "selected":i,"cost":cost,"candidates":comparisons},
             "limitations":"Abstract supplied-master metal plan; native PDK signoff and extraction not performed."}
 
 
-def svg(spec,technology,placement,ports,bounds,result):
-    ctx=_extract(spec,technology,placement,ports,bounds)
-    audit(spec,technology,placement,ports,bounds,result)
+def svg(spec,technology,placement,ports,bounds,result,rail_trunks=None):
+    ctx=_extract(spec,technology,placement,ports,bounds,rail_trunks)
+    audit(spec,technology,placement,ports,bounds,result,rail_trunks)
     l,t,r,b=ctx["bounds"]; w,h=r-l,b-t
     colors=dict(zip(ctx["layers"],("#377eb8","#e69f00","#009e73","#cc79a7","#984ea3","#56b4e9","#d55e00","#999")))
     out=[f'<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h+30}" viewBox="{l} {t-30} {w} {h+30}">',

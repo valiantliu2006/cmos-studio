@@ -417,6 +417,48 @@ def cmos_physical_plan_preview(spec: dict, technology: dict, placement: dict,
         return f"Physical preview rejected: {ex}"
 
 
+@mcp.tool()
+def cmos_auto_physical_preview(spec: dict, technology: dict, master_choices: dict,
+                               port_layers: dict, candidate_budget: int = 5,
+                               output_name: str = "auto_physical_preview") -> str:
+    """EXPERIMENTAL stage-first placement + metal preview, no native write.
+
+    Explicit technology and legal master variant per device are mandatory:
+    master_choices maps each instance to {master, orientations}; port_layers
+    maps each nonempty side to a supplied routing layer. The solver places
+    real master bbox/ports, preserves parameters, and reserves distinct
+    physical power/ground trunks. It evaluates only audited candidates.
+    No guessed PDK geometry, native DRC, LVS, PEX, or matching guarantee.
+    """
+    import json
+    import re
+    from cmoslab.physical_place import plan, audit_auto
+    from cmoslab.physical_plan import svg, review_html
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", output_name):
+        return "Invalid output_name: use only letters, digits, _ or - (max 64)"
+    base=Path(os.environ["CMOSLAB_OUT"]).resolve()/"physical_previews"/output_name
+    try:
+        if base.exists() or base.is_symlink():
+            raise ValueError("preview already exists; choose a new output_name")
+        r=plan(spec,technology,master_choices,port_layers,candidate_budget)
+        p=r["physical"]
+        if audit_auto(spec,technology,master_choices,port_layers,r)!=p["verification"]:
+            raise ValueError("independent auto audit mismatch")
+        drawing=svg(spec,technology,r["placement"],r["ports"],r["bounds"],p,r["rail_trunks"])
+        payload=json.dumps({"input":spec,"technology":technology,"master_choices":master_choices,
+                            "port_layers":port_layers,"result":r},ensure_ascii=False,indent=2)
+        report=review_html(drawing,p,technology)
+        base.mkdir(parents=True,exist_ok=False)
+        (base/"auto_physical_plan.json").write_text(payload,encoding="utf-8")
+        (base/"metal_preview.svg").write_text(drawing,encoding="utf-8")
+        (base/"review.html").write_text(report,encoding="utf-8")
+        return json.dumps({"scope":r["scope"],"native_write":False,"plan":str(base/"auto_physical_plan.json"),
+                           "svg":str(base/"metal_preview.svg"),"review":str(base/"review.html"),
+                           "verification":p["verification"],"placement_optimization":r["placement_optimization"]},ensure_ascii=False,indent=2)
+    except (ValueError,TypeError,KeyError,OSError) as ex:
+        return f"Auto physical preview rejected: {ex}"
+
+
 class _StdoutGuard:
     """stdout 是 JSON-RPC 信道：MCP 只用它的 ``.buffer``，其余任何 write / print 都改道到 stderr。"""
 

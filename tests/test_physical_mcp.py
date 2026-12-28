@@ -44,3 +44,32 @@ class PhysicalMCPTests(unittest.TestCase):
                         bad=await s.call_tool("cmos_physical_plan_preview",{**args,"output_name":"../outside"})
                         self.assertIn("Invalid output_name",bad.content[0].text)
         asyncio.run(run())
+
+
+    def test_stdio_auto_preview(self):
+        from test_physical_auto import inputs
+        from cmoslab.physical_place import audit_auto
+        async def run():
+            spec=chain(1);t,c,l=inputs(spec)
+            args=dict(spec=spec,technology=t,master_choices=c,port_layers=l,candidate_budget=2,
+                      output_name="auto")
+            with tempfile.TemporaryDirectory() as out:
+                server=StdioServerParameters(command=sys.executable,args=[str(ROOT/"server/serve_mcp.py")],
+                                              env={**os.environ,"CMOSLAB_OUT":out})
+                async with stdio_client(server) as (read,write):
+                    async with ClientSession(read,write) as s:
+                        await s.initialize()
+                        self.assertIn("cmos_auto_physical_preview",[t.name for t in (await s.list_tools()).tools])
+                        resp=await s.call_tool("cmos_auto_physical_preview",args)
+                        self.assertFalse(resp.isError)
+                        data=json.loads(resp.content[0].text)
+                        self.assertFalse(data["native_write"])
+                        self.assertEqual(data["verification"]["rail_trunk_count"],2)
+                        p=json.loads(Path(data["plan"]).read_text())
+                        self.assertEqual(audit_auto(p["input"],p["technology"],p["master_choices"],p["port_layers"],p["result"]),data["verification"])
+                        self.assertTrue(Path(data["svg"]).is_file())
+                        self.assertTrue(Path(data["review"]).is_file())
+                        bad=await s.call_tool("cmos_auto_physical_preview",{**args,"master_choices":{},"output_name":"bad"})
+                        self.assertIn("rejected",bad.content[0].text)
+                        self.assertFalse((Path(out)/"physical_previews/bad").exists())
+        asyncio.run(run())

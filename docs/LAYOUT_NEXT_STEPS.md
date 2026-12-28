@@ -59,3 +59,27 @@ foreground window confirmation, and restored configurable interpreter.
 Actual ZCode interpolation/VM remains unverified, and original 0.6.1
 package instructions remain available. Keep main and marketplace versions
 unchanged until actual integration scope/gate is satisfied.
+
+## 2026-12-28 r3 checkpoint
+
+Automatic stage-first placement is implemented separately in
+`cmoslab/physical_place.py` and exposed by the experimental stdio MCP tool
+`cmos_auto_physical_preview`. The caller supplies only exact master variant,
+legal orientation list and explicit port layers, not coordinates. Each stage
+uses actual transformed bboxes; supplies get distinct actual full-width
+tracks outside the device band, and candidate routing is independently
+audited before cost selection. See [contract](PHYSICAL_AUTO_R3.md) and
+[measured results](PHYSICAL_AUTO_MEASUREMENTS_20261228.md). For Exp3 the
+actual same-rail baseline objective improved 12.3%, bounding area 35.4%
+smaller; 63 vias, 218 segments and 102 source terminals/ports audited. No
+actual PDK or signoff is implied. Existing explicit-placement tool retains
+backward-compatible no-trunk behavior.
+
+Next priority: original schematic drawing (thin real wires, same-net island
+reduction, short feedback, long-name branching, input/ground pin readability)
+and a deterministic native dry-run cell manifest using actual source terminal
+identity and the already-supplied technology masters. Inspect actual exported
+SVG before any release. A native Virtuoso work-copy operation remains gated
+on actual export/PDK and target host, not by synthetic results. Stable
+schematic preview integration may be evaluated separately from experimental
+physical features; no changes to main or release version yet.
