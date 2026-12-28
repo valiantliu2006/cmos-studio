@@ -155,6 +155,14 @@ class DisplayTests(unittest.TestCase):
             return subprocess.run(["node",str(script)],input=json.dumps(event),text=True,capture_output=True,check=True,timeout=5).stdout
         s=call({"hook_event_name":"SessionStart"})
         self.assertIn("cmos_display",json.loads(s)["hookSpecificOutput"]["additionalContext"])
+        import re
+        matcher=json.loads((root/"hooks/hooks.json").read_text())["hooks"]["PostToolUse"][0]["matcher"]
+        for action in ("cmos_design","cmos_course"):
+            tool="mcp__plugin__cmos-studio__"+action
+            self.assertIsNotNone(re.search(matcher,tool))
+            self.assertTrue(call({"hook_event_name":"PostToolUse","tool_name":tool,
+                "tool_response":"CMOS_DISPLAY_OPEN: http://127.0.0.1:45678/s/test/#report"}))
+            self.assertFalse(call({"hook_event_name":"PostToolUse","tool_name":tool,"tool_response":"{}"}))
         name="mcp__plugin__cmos-studio__cmos_tune_start"
         self.assertTrue(call({"hook_event_name":"PostToolUse","tool_name":name,"tool_response":"CMOS_DISPLAY_OPEN: http://127.0.0.1:45678/s/test/"}))
         self.assertFalse(call({"hook_event_name":"PostToolUse","tool_name":name,"tool_response":"error"}))

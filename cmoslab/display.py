@@ -1,4 +1,4 @@
-"""Local, session-scoped display shell. Never starts a VM or a solver.
+"""Local, session-scoped display shell. Only a deliberate user request can start a design or tuner.
 
 The shell displays the existing live pages through narrowly routed same-origin
 frames. It does not proxy arbitrary URLs, serve arbitrary files, or offer GUI
@@ -19,6 +19,7 @@ PAGE = Path(__file__).with_name("display.html")
 _LOCK = threading.RLock()
 _WINDOW = None
 _REPORT = None
+_DESIGN = None
 _VIEWS = ("home", "tuning", "virtuoso", "report")
 _MAX_POST = 65536
 
@@ -52,6 +53,7 @@ class Display:
     def __init__(self):
         self.token = secrets.token_urlsafe(24)
         self.prefix = "/s/" + self.token + "/"
+        self.design_lock = threading.Lock()
         self.report = None  # (opaque revision key, generated page bytes)
         self.server = None
 
@@ -59,12 +61,15 @@ class Display:
         w, g = _tuning(), _gui()
         with _LOCK:
             report = self.report
+            design = _DESIGN if report and _DESIGN and _DESIGN["id"]==report[0] else None
         # IDs pin a frame to a *particular* session, never a replacement with
         # the same optimizer revision. No underlying server URLs are exposed.
         return {
             "tuning": {"id": w.id, "label": "调参工作台"} if w else None,
             "virtuoso": {"id": g.token, "label": "Virtuoso 实时画面"} if g else None,
             "report": {"id": report[0], "label": "分析报告"} if report else None,
+            **({"design": {"id":design["id"], "linked":bool(w and w.id==design["session"]),
+                          "revision":w.revision if w else None}} if design else {}),
         }
 
     def start(self):
@@ -149,8 +154,11 @@ class Display:
                 return self.reply(404, {"error": "显示会话未找到或已经更新"})
 
             def do_POST(self):
-                kind, obj, endpoint = self.resolve(self.route())
-                if kind != "tuning" or endpoint not in ("edit", "run", "pause"):
+                route = self.route()
+                kind, obj, endpoint = self.resolve(route)
+                if route in ("design","link","redraw"):
+                    endpoint = route
+                elif kind != "tuning" or endpoint not in ("edit", "run", "pause", "preview"):
                     return self.reply(404, {"error": "无此操作"})
                 if (self.headers.get("Origin") != f"http://127.0.0.1:{self.server.server_port}"
                     or self.headers.get("Content-Type", "").split(";")[0] != "application/json"):
@@ -162,12 +170,37 @@ class Display:
                     data = json.loads(self.rfile.read(size))
                     if not isinstance(data, dict):
                         raise tuning.TuneError("请求必须为 JSON 对象")
-                    if endpoint == "edit":
+                    if endpoint == "design":
+                        # No path, external program, VM or code input via HTTP.
+                        from .design import design
+                        request = data.get("request")
+                        if (set(data)!={"request","search"} or not isinstance(request,str)
+                                or not 1<=len(request)<=600 or data["search"] not in ("off","de","lhs")):
+                            raise ValueError("请输入不超过 600 字的单个电路要求")
+                        if not display.design_lock.acquire(blocking=False):
+                            return self.reply(409,{"error":"当前设计仍在生成"})
+                        try:
+                            result = design(request, search=data["search"])
+                            files = result["files"]
+                            report = Path(files["index.html"]).read_bytes()
+                            with _LOCK:
+                                if _WINDOW is not display:
+                                    raise ValueError("显示会话已结束")
+                                publish_design(result,report)
+                                state = {"id":display.report[0], "files":files,
+                                         "status":result["check"]["status"]}
+                        finally:
+                            display.design_lock.release()
+                    elif endpoint in ("link","redraw"):
+                        state = design_action(display, endpoint, data)
+                    elif endpoint == "preview":
+                        state = obj.preview(data["revision"], data["parameter"], data["value"])
+                    elif endpoint == "edit":
                         state = obj.edit(data["revision"], data.get("goals"), data.get("parameters"), actor="用户")
                     else:
                         state = obj.set_running(endpoint == "run")
                     return self.reply(200, state)
-                except (tuning.TuneError, ValueError, TypeError, KeyError) as exc:
+                except (tuning.TuneError, ValueError, TypeError, KeyError, OSError, ArithmeticError) as exc:
                     return self.reply(409 if "版本冲突" in str(exc) else 400, {"error": str(exc)})
 
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
@@ -204,10 +237,63 @@ def control(action="open", view="auto"):
     return {"status": "closed"}
 
 
+def publish_design(result,page=None,session=None):
+    """Bind only a generated analog deck, never a caller-selected file."""
+    global _DESIGN
+    from .synthesis import ANALOG
+    files=result["files"]
+    if page is None:page=Path(files["index.html"]).read_bytes()
+    binding=None
+    if result["family"] in ANALOG:
+        binding=dict(session=session,requirements=result["requirements"],family=result["family"],
+                     text=Path(files["design.sp"]).read_text(encoding="utf-8"))
+    with _LOCK:
+        publish_report(page)
+        if binding:_DESIGN=dict(id=_REPORT[0],**binding)
+
+
+def design_action(display,action,data):
+    from .design import design
+    with _LOCK:
+        active=_DESIGN
+        if _WINDOW is not display or not active or active["id"]!=data.get("id"):
+            raise ValueError("设计已更新，请刷新")
+        req=active["requirements"]
+        if action=="link":
+            if set(data)!={"id"}:raise ValueError("参数无效")
+            ctx=tuning.start(text=active["text"],goals=req["goals"],run=False,only_new=True)
+            active["session"]=ctx["id"]
+            return {"id":ctx["id"]}
+        w=tuning.current()
+        if (set(data)!={"id","revision","session"} or active["session"]!=w.id or
+            w.id!=data["session"] or type(data["revision"]) is not int):
+            raise ValueError("调参会话已更换")
+        snap=w.snapshot(False)
+        if data["revision"]!=snap["revision"] or snap["running"]:
+            raise ValueError("请在本轮结束或暂停后刷新重绘")
+        cfg=snap["config"]
+        final=snap["status"]=="finished" and snap["latest"]
+        values=final["values"] if final else {k:v["value"] for k,v in cfg["parameters"].items()}
+    if not display.design_lock.acquire(blocking=False):
+        raise ValueError("正在生成另一份设计")
+    try:
+        result=design(req["request"],family=active["family"],supply_v=req["supply_v"],
+                      load_ohm=req["load_ohm"],load_f=req["load_f"],search="off",
+                      goals=cfg["goals"],values=values)
+        with _LOCK,w.cv:
+            if _WINDOW is not display or _DESIGN is not active or _tuning() is not w or w.closed or w.running or w.revision!=snap["revision"]:
+                raise ValueError("版本冲突，未切换报告")
+            publish_design(result,session=w.id)
+            return {"id":_REPORT[0],"files":result["files"]}
+    finally:
+        display.design_lock.release()
+
+
 def publish_report(page):
     """Safety: callers pass bytes of freshly generated report, not a URL/path."""
-    global _REPORT
+    global _REPORT, _DESIGN
     with _LOCK:
+        _DESIGN = None
         _REPORT = (secrets.token_hex(12), page)
         if _WINDOW:
             _WINDOW.report = _REPORT

@@ -40,7 +40,7 @@ mcp = FastMCP(
     "cmos-studio",
     instructions=(
         "CMOS 电路设计与调参工具流：读网表、分析（直流→小信号→交流/零极点/环路/噪声/阶跃/摆幅）、扫描、灵敏度、"
-        "迭代调参，并可导出到虚拟机里的 Cadence Spectre 复核。先调用 cmos_help(topic='workflow') 看用法。启动实时工具或生成面板后，若返回 CMOS_DISPLAY_OPEN，立即用 ZCode Browser Use 打开或复用该工作台标签页（右侧面板自动展开），确认显示后再继续；勿只输出链接。"
+        "迭代调参，并可导出到虚拟机里的 Cadence Spectre 复核。课程实验先读 cmos_help(topic='course')。从要求设计或画图，先用 cmos_design，不让用户给网表和位置。启动实时工具或生成面板后，若返回 CMOS_DISPLAY_OPEN，立即用 ZCode Browser Use 打开或复用该工作台标签页（右侧面板自动展开），确认显示后再继续；勿只输出链接。"
     ),
 )
 
@@ -62,7 +62,7 @@ def _bounds(b):
 # ---------------------------------------------------------------- 帮助
 @mcp.tool()
 def cmos_help(topic: str = "workflow") -> str:
-    """使用说明与公式速查。topic：workflow（工作流与各工具用法）/ netlist（网表语法）/ metrics（指标名与单位）/
+    """使用说明与公式速查。topic：course（课程批处理与实测验收）/ design（从要求自动出图）/ workflow（工作流与各工具用法）/ netlist（网表语法）/ metrics（指标名与单位）/
     goals（目标与约束）/ spectre（Spectre 复核）/ analysis（电路分析方法）/ formulas（CMOS 参数与公式总结）/
     devices（MOS 参数：W/L、Cox、Cgd、gm、gmb、ro …）/ stages（各类电路连接方式：五种管子角色、级联结构）/ schematic（电路图绘制与验收）/ virtuoso-gui（实时界面与聊天控制）/ tuning（实时调参与共享配置）。"""
     base = ROOT / "skills" / "cmos-studio" / "references"
@@ -70,11 +70,11 @@ def cmos_help(topic: str = "workflow") -> str:
     alias = {"流程": "workflow", "网表": "netlist", "指标": "metrics", "目标": "goals", "公式": "formulas", "参数": "devices",
              "电路": "stages", "方法": "analysis"}
     topic = alias.get(topic, topic)
-    cand = {"workflow": ["workflow.md"], "netlist": ["netlist.md"], "metrics": ["metrics.md"], "goals": ["goals.md"],
+    cand = {"course":["course.md"],"design": ["design.md"], "workflow": ["workflow.md"], "netlist": ["netlist.md"], "metrics": ["metrics.md"], "goals": ["goals.md"],
             "spectre": ["spectre.md"], "analysis": ["analysis.md"], "formulas": ["formulas.md"], "devices": ["devices.md"],
             "stages": ["stages.md"], "schematic": ["schematic.md"], "virtuoso-gui": ["virtuoso-gui.md"], "tuning": ["tuning.md"], "display": ["display.md"]}.get(topic)
     if not cand:
-        return (f"没有 topic={topic!r}。可选：workflow、netlist、metrics、goals、spectre、analysis、formulas、devices、stages、schematic、virtuoso-gui、tuning、display。")
+        return (f"没有 topic={topic!r}。可选：course、design、workflow、netlist、metrics、goals、spectre、analysis、formulas、devices、stages、schematic、virtuoso-gui、tuning、display。")
     for fn in cand:
         p = base / fn
         if p.is_file():
@@ -214,6 +214,42 @@ def _display_handoff(view):
 
 
 @mcp.tool()
+def cmos_course(experiment: str = "all", search: str = "de", n_scan: int = 24) -> str:
+    """批量新建设计候选并输出图、网表、报告索引和验收清单。先看 cmos_help('course')。
+    experiment=all/exp1/exp2/exp3。search=de/lhs/off。保留已有项目，仅读写本地新目录。
+    不自动启动 Cadence。完成后仍须由助手核查原始工程并执行实际仿真和报告步骤。"""
+    from cmoslab.course import course
+    result=course(experiment,search,n_scan)
+    DISPLAY.publish_report(Path(result["review"]).read_bytes())
+    return _json.dumps(result,ensure_ascii=False)+_display_handoff("report")
+
+
+@mcp.tool()
+def cmos_divider_measure(path: str, start_s: float, vdd_v: float = 1.8,
+                         input_threshold_v: float | None = None) -> str:
+    """复核工作区内已导出的稳态波形。CSV 列 time_s,vin_v,vout_v 和可选 icore_a。
+    start_s 为丢弃启动段后的起点。读取实测周期、最慢边沿、核心平均功耗，仅代表单次输入。"""
+    from cmoslab.divider_measure import measure
+    return _json.dumps(measure(path,start_s,vdd_v,input_threshold_v),ensure_ascii=False,allow_nan=False)
+
+
+@mcp.tool()
+def cmos_design(request: str, family: str = "auto", supply_v: float | None = None,
+                load_ohm: float | None = None, load_f: float | None = None,
+                frequency_hz: float | None = None, goals: dict | None = None,
+                search: str = "de", n_scan: int = 24, candidate: dict | None = None, values: dict | None = None) -> str:
+    """仅凭设计要求选型、检查并冻结电路、生成图与报告。输入 request，无需用户提供网表和坐标。
+    先读 cmos_help('design')，支持模拟自动调参与数字开关逻辑检查。使用 SI 单位和结构化约束。
+    非内置电路由助手拟定候选，custom 仅检查连通性。保留已有层次网表时使用 cmos_hierarchy_prepare。"""
+    from cmoslab.design import design
+    result=design(request,family=family,supply_v=supply_v,load_ohm=load_ohm,
+                  load_f=load_f,frequency_hz=frequency_hz,goals=goals,search=search,
+                  n_scan=n_scan,candidate=candidate,values=values)
+    DISPLAY.publish_design(result)
+    return _json.dumps(result,ensure_ascii=False)+_display_handoff("report")
+
+
+@mcp.tool()
 def cmos_display(action: str = "open", view: str = "auto") -> str:
     """打开/查询/关闭统一显示窗口。open 仅启动本地空工作台或切到活跃画面，不开启虚拟机、不开始仿真。
     view=auto/home/tuning/virtuoso/report；open 时请立即用 ZCode Browser Use 打开/复用返回的 URL。
@@ -234,14 +270,14 @@ import json as _json
 def cmos_tune_start(path: str | None = None, text: str | None = None, goals: dict | list[str] | None = None,
                     values: dict | None = None, locked: list[str] | None = None, bounds: dict | None = None,
                     process: str | None = None, run: bool = True, n_scan: int = 60,
-                    n_seeds: int = 2, max_iter: int = 20, time_budget: float = 120.0) -> str:
+                    n_seeds: int = 2, max_iter: int = 20, time_budget: float = 120.0, search: str = "lhs") -> str:
     """创建实时调参工作台，返回本地 URL（在 ZCode 内置浏览器打开）和配置版本。
-    默认后台连续运行真实粗扫描/LM 优化。目标可为列表或结构化字典，
+    search=lhs 拉丁超立方或 de 使用 SciPy 差分进化（n_scan≥10），随后 LM 和完整分析。目标可为列表或结构化字典，
     如 {"gain_db":{"op":"min","value":60},"pm_deg":{"op":"range","lo":60,"hi":80}}。
     locked 固定参数；bounds 为下限上限；run=false 仅初始化，等待编辑。"""
     try:
         data = TUNE.start(path,text,goals,values,locked,bounds,process,run,
-                          n_scan=n_scan,n_seeds=n_seeds,max_iter=max_iter,time_budget=time_budget)
+                          n_scan=n_scan,n_seeds=n_seeds,max_iter=max_iter,time_budget=time_budget,search=search)
         return "直接调参 URL（备用）："+data["url"]+"\n"+_json.dumps(data,ensure_ascii=False)+_display_handoff("tuning")
     except Exception as ex:
         return f"调参未启动：{ex}"

@@ -14,6 +14,15 @@ from .native_schematic import digest
 
 def handoff(frozen):
     spec=frozen["stage_spec"]
+    # Flat SPICE has no parameter scope. Preserve symbolic drawings for
+    # review, but never stage them as importable, even through a flat replay.
+    symbols = sorted({v for d in spec["devices"]
+                      for v in [d.get("value", ""), *d.get("parameters", {}).values()]
+                      if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", v)})
+    if symbols:
+        return {"scope":"NOT_STAGEABLE", "unresolved_symbols":symbols,
+                "reason":"Unresolved flat parameters: "+", ".join(symbols),
+                "native_virtuoso":"NOT_RUN"},None
     # Virtuoso reports invalid '/' in source net names for some releases.
     # Never silently flatten or rename native identities.
     names=[d["name"] for d in spec["devices"]]+[n for d in spec["devices"] for n in d["pins"].values()]

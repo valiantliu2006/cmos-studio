@@ -16,29 +16,72 @@ button[aria-current="page"]{color:var(--accent);background:var(--active);border-
 button.ready::after{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--ok);margin-left:5px;vertical-align:middle}
 #status{font-size:11px;color:var(--muted)} main{position:relative;min-height:0;overflow:hidden}
 iframe{position:absolute;inset:0;display:block;width:100%;height:100%;border:0;background:var(--bg)}
-#empty{height:100%;overflow:auto;display:grid;align-content:center;justify-items:center;gap:8px;padding:24px;text-align:center}
+#empty{overflow:auto;height:100%;overflow:auto;display:grid;align-content:center;justify-items:center;gap:8px;padding:24px;text-align:center}
 #empty h2{font-size:20px;margin:0}#empty p{max-width:440px;color:var(--muted);margin:0}
 @media(max-width:520px){header{padding:7px 8px}h1{width:100%}button{padding:5px 7px}}
+#design{width:min(640px,100%);text-align:left;padding:18px;background:var(--surface);border:1px solid var(--line);border-radius:12px;display:grid;gap:12px}
+#design textarea,#design select{background:var(--bg);font:inherit;border:1px solid var(--line);padding:10px;color:var(--text);border-radius:6px;resize:vertical;max-width:100%}
+#design .bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+#design button{font-size:13px}#createDesign{background:#1560bd;color:white;border:0;padding:10px 18px;font-weight:650;margin-left:auto}#createDesign:disabled{opacity:.65}
+#feedback{font-size:12px;color:var(--muted);overflow-wrap:anywhere}#design[hidden]{display:none!important}
 </style>
 </head>
 <body>
 <header><h1>CMOS Studio</h1><nav aria-label="工作台视图">
-<button type="button" data-view="home">首页</button><button type="button" data-view="virtuoso">Virtuoso</button><button type="button" data-view="tuning">调参</button><button type="button" data-view="report">分析报告</button>
-</nav><span id="status" role="status">连接中</span></header>
-<main><section id="empty"><h2 id="emptyTitle">CMOS Studio</h2><p id="emptyText">在聊天中启动 Virtuoso、调参或分析，结果将在这里显示。</p></section></main>
+<button type="button" data-view="home">首页</button><button type="button" data-view="virtuoso">Virtuoso</button><button type="button" data-view="tuning">调参</button><button type="button" data-view="report">电路图与报告</button>
+<button id="link" hidden>调这张图</button><button id="redraw" hidden>回填并重绘</button></nav><span id="status" role="status">连接中</span></header>
+<main><section id="empty"><h2 id="emptyTitle">CMOS Studio</h2><p id="emptyText">在聊天中启动 Virtuoso、调参或分析，结果将在这里显示。</p>
+<div id="design">
+<label for="request"><strong>描述电路与目标</strong></label>
+<textarea rows="3" id="request" maxlength="600" placeholder="例如，设计一个 1.8 V 共源放大器，负载 5 kΩ，交流增益大于 16 dB"></textarea>
+<div class="bar"><button class="example">共源放大器</button><button class="example">两级运放</button><button class="example">二分频器</button></div>
+<div class="bar"><select aria-label="参数搜索" id="search"><option value="de">差分进化 + LM</option><option value="lhs">拉丁超立方 + LM</option><option value="off">仅检查初值</option></select>
+<button id="createDesign">生成电路图</button></div>
+<output id="feedback">内置常用 CMOS 电路。每次生成独立文件。数字电路只做开关逻辑检查。</output>
+</div></section></main>
 <script>
 'use strict';
 const views=['home','virtuoso','tuning','report'], buttons=[...document.querySelectorAll('[data-view]')], frames=new Map();
 const main=document.querySelector('main'), empty=document.getElementById('empty'), title=document.getElementById('emptyTitle'), message=document.getElementById('emptyText');
 let state={}, wanted=decodeURIComponent(location.hash.slice(1)), auto=!views.includes(wanted);
 if(auto)wanted='home';
-const fallback={home:['工作台已打开','在聊天中启动 Virtuoso、调参或分析。仅打开窗口不会启动虚拟机或仿真。'],virtuoso:['等待 Virtuoso','在聊天中启动 Virtuoso 实时画面。'],tuning:['等待调参','在聊天中指定电路、目标和固定参数，启动实时调参。'],report:['等待分析报告','在聊天中分析电路并生成报告。']};
+const fallback={home:['从要求生成原理图','输入一组设计条件，自动选型、检查网表并绘图。'],virtuoso:['等待 Virtuoso','在聊天中启动 Virtuoso 实时画面。'],tuning:['等待调参','在聊天中指定电路、目标和固定参数，启动实时调参。'],report:['等待分析报告','在聊天中分析电路并生成报告。']};
 function select(view){
  if(!views.includes(view))return; auto=false; wanted=view;
  if(location.hash!=='#'+view)location.hash=view; render();
 }
+const byId=id=>document.getElementById(id);
+const examples=['设计 1.8 V 共源放大器，负载 5 kΩ，交流增益 > 16 dB','设计 1.8 V 两级 Miller 运放，负载 1 pF，增益 ≥ 54 dB，相位裕度 ≥ 45°','设计一个 1.8 V 下降沿二分频器，输入 2.8 GHz、50 Ω、0 dBm，负载 10 fF'];
+document.querySelectorAll('.example').forEach((b,i)=>b.onclick=()=>{byId('request').value=examples[i]});
+byId('createDesign').onclick=async()=>{
+ const button=byId('createDesign'),out=byId('feedback'),request=byId('request').value.trim();
+ if(!request){out.textContent='请描述电路，或点选示例。';return}
+ button.disabled=true;auto=false;out.textContent='正在生成网表、检查连接、评估参数并布线…';
+ try{
+ const response=await fetch('design',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({request,search:byId('search').value})});
+ const data=await response.json();if(!response.ok)throw Error(data.error||'设计未完成');
+ out.textContent='已导出至 '+data.files['index.html'];
+ state.report={id:data.id,label:'电路图与报告'};select('report');
+ }catch(e){out.textContent=e.message}
+ finally{button.disabled=false}
+};
+for(const action of ['link','redraw'])byId(action).onclick=async()=>{
+ const button=byId(action);button.disabled=true;
+ const data={id:state.design.id};
+ if(action==='redraw')Object.assign(data,{revision:state.design.revision,session:state.tuning.id});
+ try{
+ const r=await fetch(action,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
+ const result=await r.json();if(!r.ok)throw Error(result.error);
+ state=await (await fetch('state',{cache:'no-store'})).json();
+ if(result.files)byId('feedback').textContent='已导出至 '+result.files['index.html'];
+ select(action==='link'?'tuning':'report');
+ }catch(e){alert(e.message)}finally{button.disabled=false}
+};
 function render(){
+ byId('link').hidden=wanted!=='report'||!state.design||!!state.tuning;
+ byId('redraw').hidden=wanted!=='tuning'||!state.design?.linked;
  if(auto)wanted=['tuning','virtuoso','report'].find(v=>state[v])||'home';
+ byId('design').hidden=wanted!=='home';
  for(const b of buttons){const v=b.dataset.view;b.setAttribute('aria-current',wanted===v?'page':'false');b.classList.toggle('ready',!!state[v]);}
  // Keep other frames mounted, including an unsaved tuning edit; only replace
  // a frame when the underlying session has changed or ended.

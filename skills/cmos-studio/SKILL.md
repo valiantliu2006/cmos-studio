@@ -9,6 +9,14 @@ description: >-
 用户通过聊天发起任务，也可在实时工作台查看和修改配置：用一句话说需求，你调用 `cmos_*` 工具完成读网表 → 分析 → 扫描/灵敏度 → 迭代调参 → Spectre 复核 → 面板展示。
 **所有物理数字必须来自工具返回**；公式只用来解释趋势、和工具结果互相印证。
 
+## 课程任务
+
+用户要求实验一至三、课程作业或批量验收时，先读 `cmos_help(topic="course")`。优先检查已有真实工程，按要求调用 `cmos_course` 生成独立候选，继续执行原生仿真、参数复核和报告。测试台、版图及实测步骤不能因生成了示意图而省略。
+
+## 仅给设计要求时
+
+优先读取 `cmos_help("design")`，调用 `cmos_design(request=用户明确的要求)`，在内部完成选型、网表复核与绘制。核实返回指标和原需求一致。未识别的指标要补充结构化约束或标为待验证。多个要求拆分处理。用户已有原网表时保留其真实层次与模型，使用下方 R10/R11 入口。禁止把模板尺寸当作实验原始值。
+
 ## 开工前
 
 1. 先调 `cmos_status` 确认环境（工艺卡、示例、虚拟机通道是否可用）。
@@ -65,6 +73,6 @@ display_groups 分图，向用户展示实际 SVG/HTML、端子映射和诊断�
 SKILL 或 CAD 写操作，具体输入和未验证项见 docs/NATIVE_SCHEMATIC_DRY_RUN_R4.md。
 
 ### 自动绘制需求驱动的电路（R10）
-收到“给定要求后自动画电路图”或“根据确认网表自动绘制”时，先在内部确定候选电路网表，再调用 `cmos_netlist_drawing_prepare` 与 `cmos_confirmed_netlist_draw`，不把 stage/布局 JSON 工作转交用户。需要 Virtuoso 真正原生图时优先使用成熟的 Cadence SpiceIn 导入器，按 `cmos_help(topic="schematic")` 的新流程操作；必须严格区分 Xschem 实际网表读回和 Virtuoso 实机验收，后者只有真实日志与电气回读才能认定成功。
+已有平坦候选或收到“根据确认网表自动绘制”时，先在内部确定候选电路网表，再调用 `cmos_netlist_drawing_prepare` 与 `cmos_confirmed_netlist_draw`，不把 stage/布局 JSON 工作转交用户。需要 Virtuoso 真正原生图时优先使用成熟的 Cadence SpiceIn 导入器，按 `cmos_help(topic="schematic")` 的新流程操作；必须严格区分 Xschem 实际网表读回和 Virtuoso 实机验收，后者只有真实日志与电气回读才能认定成功。
 
 多 `.SUBCKT` / `X` 层次网表使用 `cmos_hierarchy_prepare` 和 `cmos_hierarchy_draw`（无需用户手写布局 JSON）；先内部确认来源、目标、参数和模型后再冻结。生成的层次导入网表及独立 Xschem 展开预览用途不同。`cmos_hierarchy_spicein_stage_guest` 仅复制已确认层次数据，实际 Virtuoso 导入须使用全新独立库、实际 PDK 映射及原生检查；导出回读 `cmos_hierarchy_compare_spice`，不可把仅文本比对当作实机通过。

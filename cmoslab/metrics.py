@@ -208,6 +208,10 @@ def split_metric(name: str):
     if "_" not in n:
         return None
     stem, suf = n.rsplit("_", 1)
+    # SPICE bare "m" remains milli. Frequency suffixes in goal names
+    # follow the documented MHz convention. Use megHz or Hz for clarity.
+    if suf == "mhz":
+        return stem, 1e6, "hz"
     if suf in _UNITS:
         return stem, 1.0, suf
     for u in ("ohm", "hz", "m2", "db", "v", "a", "w", "s", "f"):
@@ -423,6 +427,11 @@ def input_cm_range(circ, process, d, in_sources, step_v=0.01, span_v=2.0, margin
     """两个输入一起移动（共模），找出原本导通的管子都不截止、不退出饱和的范围。"""
     if len(in_sources) < 2 or d.sys is None:
         return {}
+    if len(in_sources)==2 and getattr(d,"follower",None) is not None:
+        free = [n for n in in_sources if n.lower() not in d.overrides]
+        if len(free)==1:
+            d = d.follower
+            circ, in_sources = d.circ, free
     keep = _keep_set(d.ops)
     sys_ = DC.DCSystem(circ, process, cmfb=False)
     nb = circ.n + len(sys_.branch)
@@ -582,6 +591,8 @@ def analyze(nl: N.Netlist, values=None, process=None, *, feedback=None, closed=T
     m["ac_gain_db"] = db(float(np.max(np.abs(A)))) if A.size else None   # 中频（交流）增益：交流耦合电路的 DC 增益无意义
     m["gbw_hz"] = gbw if gbw else (abs(adm) * m["p1_hz"] if adm and m.get("p1_hz") else None)
     m["fug_hz"] = m["gbw_hz"]
+    m["unity_cross_hz"] = gbw  # no extrapolated value for pass/fail tests
+    m["open_bw_hz"] = _first_cross(f, A, abs(adm)/math.sqrt(2)) if abs(adm) > 1e-12 else None
     m["a0_db"] = m["gain_db"]
 
     # ---------------- 端口

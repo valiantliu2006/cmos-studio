@@ -487,6 +487,10 @@ def close_loop(circ: Circuit, process, source: str, beta: float, out: list, step
     if not fin.converged:                                        # 理论上是同一个解，收敛失败就退回闭环电路的解
         fin = res
         fin.message = "闭环工作点已求出，但回到原电路复核时未收敛"
+    # Retain the actual feedback circuit for a unity-gain common-mode sweep.
+    # A fixed open-loop input offset would otherwise rail a high gain stage.
+    if fin is not res and beta == 1 and noninv_v is not None and abs(vref.dc)<1e-12:
+        fin.follower = res
     fin.closed_loop = {"beta": beta, "ref": float(vref.dc), "ideal": out_ideal, "v_inv": float(res.v(g)),
                        "steps": steps, "iterations": it_all + fin.iterations}
     return fin

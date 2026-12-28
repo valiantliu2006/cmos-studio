@@ -150,9 +150,10 @@ def status() -> dict:
             procs.append({"name": name, "title": pr.title, "vdd": pr.vdd, "tech": pr.tech, "source": pr.source})
         except Exception:                                       # noqa: BLE001
             procs.append({"name": name, "title": "（加载失败）"})
-    data = {"plugin_root": plugin_root(), "project_dir": project_dir(), "out_dir": out_dir(), "python": sys.executable,
+    from . import __version__
+    data = {"version": __version__, "plugin_root": plugin_root(), "project_dir": project_dir(), "out_dir": out_dir(), "python": sys.executable,
             "processes": procs, "examples": examples, "vm": vm}
-    L = ["cmos-studio 环境自检：", f"- Python：{sys.executable}", f"- 工作区：{project_dir()}", f"- 结果目录：{out_dir()}",
+    L = ["cmos-studio 环境自检：", f"- 插件版本：{__version__}", f"- Python：{sys.executable}", f"- 工作区：{project_dir()}", f"- 结果目录：{out_dir()}",
          "- 工艺卡：" + "，".join(f"{p['name']}（{p.get('title', '')}）" for p in procs),
          "- 示例网表：" + ("，".join(f"{e['name']}（{e.get('process', '')}，{e.get('variables', '?')} 个可调变量）" for e in examples) or "无"),
          f"- 虚拟机通道：{vm}"]

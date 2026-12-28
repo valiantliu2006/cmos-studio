@@ -11,7 +11,7 @@ try {
   } else if (event === "PostToolUse") {
     const tool = input.tool_name ?? input.toolName ?? "";
     const result = JSON.stringify(input.tool_response ?? input.toolResponse ?? "");
-    if (/(^|__|:|\/)(cmos_display|cmos_tune_start|cmos_gui_control|cmos_panel)$/.test(tool) && result.includes("CMOS_DISPLAY_OPEN: http://127.0.0.1:")) {
+    if (/(^|__|:|\/)(cmos_display|cmos_design|cmos_course|cmos_tune_start|cmos_gui_control|cmos_panel)$/.test(tool) && result.includes("CMOS_DISPLAY_OPEN: http://127.0.0.1:")) {
       context = "显示尚需宿主动作：读取本次工具结果中 CMOS_DISPLAY_OPEN 后的完整 URL，用 ZCode Browser Use 选中已有 CMOS Studio 标签并导航，或新建标签（会展开右侧面板）。确认页面已显示；若 Browser Use 不可用才交给主人手动 URL，不要宣称已经打开。";
     }
   }

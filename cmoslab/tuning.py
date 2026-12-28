@@ -137,9 +137,14 @@ def sanitize(obj):
     return obj
 
 
+def nl_depends(nl,name):
+    return [pe.name for pe in nl.elems if name in nl.depends(pe.name)]
+
+
 class Workbench:
     def __init__(self, nl, proc, src, cfg, options=None):
         self.nl, self.proc, self.src = nl, proc, src
+        self.bindings={n:nl_depends(nl,n) for n in nl.variables}
         self.id = secrets.token_hex(6)
         self.token = secrets.token_urlsafe(24)
         self.cv = threading.Condition(threading.RLock())
@@ -149,6 +154,11 @@ class Workbench:
         self.phase, self.status, self.error, self.result = "ready", "paused", "", None
         self.running, self.closed = False, False
         self.options = {"n_scan": 60, "n_seeds": 2, "max_iter": 20, "time_budget": 120.0, **(options or {})}
+        self.options.setdefault("search", "lhs")
+        if self.options["search"] not in ("lhs", "de"):
+            raise TuneError("search 取 lhs 或 de")
+        if self.options["search"] == "de" and int(self.options["n_scan"]) < 10:
+            raise TuneError("差分进化至少需要 10 次扫描")
         for k in ("n_scan","n_seeds","max_iter"):
             self.options[k] = int(self.options[k])
             if not 1 <= self.options[k] <= 10000:
@@ -167,7 +177,7 @@ class Workbench:
                 "latest": copy.deepcopy(self.latest), "best": copy.deepcopy(self.best),
                 "event_count": self.seq, "events": copy.deepcopy(self.events) if history else [],
                 "edits": copy.deepcopy(self.edits[-50:]), "result": self.result, "options": self.options,
-                "running": self.running})
+                "running": self.running,"bindings": self.bindings})
 
     def edit(self, revision, goals=None, parameters=None, actor="AI"):
         with self.cv:
@@ -235,6 +245,28 @@ class Workbench:
                     if self.best is None or p["F"] < self.best["F"]:
                         self.best = p
             self.cv.notify_all()
+
+    def preview(self, revision, parameter, value):
+        """One isolated point, no changes to the optimizer or saved history."""
+        with self.cv:
+            if self.closed or type(revision) is not int or revision!=self.revision:
+                raise TuneError("版本冲突，请重读当前配置")
+            cfg = copy.deepcopy(self.config)
+            name = self.nl.canon(parameter)
+            p = cfg["parameters"][name]
+            v = number(value)
+            if p["locked"] or not p["tunable"] or not p["lo"]<=v<=p["hi"]:
+                raise TuneError("参数已固定或超出范围")
+            values = {k:row["value"] for k,row in cfg["parameters"].items()}
+            values[name] = v
+            nl = copy.deepcopy(self.nl)
+        r = MT.analyze(nl,values,self.proc,fast=True,curves=False)
+        with self.cv:
+            if self.closed or self.revision!=revision:
+                raise TuneError("版本冲突，试调点已过期")
+        return sanitize({"revision":revision,"value":v,"parameter":name,"ok":r.ok,
+                         "metrics":{k:MT.metric_in(r.metrics,k) if r.ok else None for k in cfg["goals"]},
+                         "devices":nl_depends(nl,name),"message":r.message})
 
     def _cancel(self, rev):
         with self.cv:
@@ -353,7 +385,7 @@ class Workbench:
 
             def do_POST(self):
                 route=self.route()
-                if route not in ("edit","run","pause"):
+                if route not in ("edit","run","pause","preview"):
                     return self.reply(404,{"error":"not found"})
                 if self.headers.get("Origin") != f"http://127.0.0.1:{self.server.server_port}" or self.headers.get("Content-Type","").split(";")[0] != "application/json":
                     return self.reply(403,{"error":"本地同源 JSON 请求才可编辑"})
@@ -362,7 +394,11 @@ class Workbench:
                     if not 0 < size <= 65536:
                         raise TuneError("请求大小无效")
                     obj=json.loads(self.rfile.read(size))
-                    if route == "edit":
+                    if not isinstance(obj,dict):
+                        raise TuneError("请求必须为对象")
+                    if route == "preview":
+                        s=ws.preview(obj["revision"],obj["parameter"],obj["value"])
+                    elif route == "edit":
                         s=ws.edit(obj["revision"],obj.get("goals"),obj.get("parameters"),actor="用户")
                     else:
                         s=ws.set_running(route=="run")
@@ -393,9 +429,11 @@ _LOCK = threading.RLock()
 _CURRENT = None
 
 
-def start(path=None,text=None,goals=None,values=None,locked=None,bounds=None,process=None,run=True,**options):
+def start(path=None,text=None,goals=None,values=None,locked=None,bounds=None,process=None,run=True,only_new=False,**options):
     global _CURRENT
     with _LOCK:
+        if _CURRENT and only_new:
+            raise TuneError("请先停止已有调参会话")
         if _CURRENT and _CURRENT.running:
             raise TuneError("已有调参会话运行中；请先暂停或停止")
         nl,proc,src=A._load(path,text,process)

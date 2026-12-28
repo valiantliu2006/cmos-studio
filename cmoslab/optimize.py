@@ -351,8 +351,12 @@ class OptimizationCancelled(RuntimeError):
 def optimize(nl, *, goals=None, variables=None, bounds=None, constraints=None, n_scan: int = 300, n_seeds: int = 3,
              min_sep: float = 0.35, max_iter: int = 40, h: float = 0.02, tol: float = 2e-3, process=None, seed: int = 0,
              base=None, time_budget: float = 180.0, on_progress=None, final_full: bool = True, repair: bool = True,
-             on_event=None, should_cancel=None) -> OptResult:
+             on_event=None, should_cancel=None, search="lhs") -> OptResult:
     """粗扫描 + LM 迭代。``on_progress(阶段, 已完成, 总数, 说明)`` 用来回报进度。"""
+    if search not in ("lhs","de"):
+        raise ValueError("search 应为 lhs 或 de")
+    if search == "de" and n_scan < 10:
+        raise ValueError("差分进化至少需要 10 次扫描")
     t0 = time.time()
     pr = build_problem(nl, process, goals=goals, variables=variables, bounds=bounds, constraints=constraints, base=base)
     n = len(pr.names)
@@ -393,13 +397,20 @@ def optimize(nl, *, goals=None, variables=None, bounds=None, constraints=None, n
     event("baseline", {**measure(r_nom, u_nom, 0.5 * float(res_nom @ res_nom)), "feasible": not infeasible_reason(r_nom, pr.ref), "note": "标称点分析"})
 
     # ---- 1. 粗扫描（+ 偏置自愈）
-    pts_u = np.vstack([latin_hypercube(max(int(n_scan), 1), n, rng), u_nom[None, :]])
-    scan, n_rep, stop_scan, n_feasible = [], 0, len(pts_u), 0
+    # The same bounded simulator, bias repair and cancellation checkpoints
+    # serve both global strategies. A scan never displaces the nominal seed.
+    scan, n_rep, n_feasible = [], 0, 0
     deadline = t0 + time_budget * 0.5
-    for i, u in enumerate(pts_u):
-        if time.time() > deadline:
-            stop_scan = i
-            break
+    limit = max(int(n_scan), 1) + 1
+
+    class ScanComplete(Exception):
+        pass
+
+    def sample(u):
+        nonlocal n_rep, n_feasible
+        i = len(scan)
+        if i and (i >= limit or time.time() > deadline):
+            raise ScanComplete
         r, res = evaluate(u)
         if not pr.ref and r.ok:
             pr.ref = {d["name"].lower(): d["id"] for d in r.devices if d["id"] > 1e-9}
@@ -422,9 +433,29 @@ def optimize(nl, *, goals=None, variables=None, bounds=None, constraints=None, n
                      "metrics": {k: (float(v) if r.ok and (v := MT.metric_in(r.metrics, k)) is not None else None)
                                  for k in trace_metrics}})
         n_feasible += int(not reason)
-        event("scan", {**scan[-1], "values": pr.values(u, full=True), "completed": i + 1, "total": len(pts_u), "feasible_count": n_feasible})
-        if i % 25 == 0 or i == len(pts_u) - 1:
-            on("粗扫描", i + 1, len(pts_u), f"{sum(p['feasible'] for p in scan)} 点可行")
+        event("scan", {**scan[-1], "values": pr.values(u, full=True), "completed": i + 1, "total": limit, "feasible_count": n_feasible})
+        if i % 25 == 0 or i == limit - 1:
+            on("粗扫描", i + 1, limit, f"{sum(p['feasible'] for p in scan)} 点可行")
+        # Keep electrically invalid samples out of the winning population.
+        cost = scan[-1]["F"]
+        return (cost / (1.0 + cost) if math.isfinite(cost) else 1.0) + bool(reason)
+
+    try:
+        sample(u_nom)
+        if search == "de":
+            from scipy.optimize import differential_evolution
+            size = max(5, min(4 * max(n, 2), int(n_scan) // 2))
+            population = latin_hypercube(size, n, rng)
+            population[0] = u_nom
+            differential_evolution(sample, [(0.0, 1.0)] * n, init=population,
+                                   seed=seed, maxiter=math.ceil(n_scan / size) - 1,
+                                   polish=False, tol=0, atol=0, workers=1)
+        else:
+            for u in latin_hypercube(limit - 1, n, rng):
+                sample(u)
+    except ScanComplete:
+        pass
+    stop_scan = len(scan)
     feas = [p for p in scan if p["feasible"]]
     bad_u = np.array([p["u"] for p in scan if not p["feasible"]])
     good_u = np.array([p["u"] for p in scan if p["feasible"]])
@@ -434,11 +465,11 @@ def optimize(nl, *, goals=None, variables=None, bounds=None, constraints=None, n
             mb, mg = bad_u[:, j].mean(), good_u[:, j].mean()
             if abs(mb - mg) > 0.18:
                 hints.append(f"不可行点的 {name} 平均落在范围的 {mb:.0%} 处（可行点 {mg:.0%}）：往{'低' if mb > mg else '高'}的一侧容易出问题")
-    stats = {"n": len(scan), "feasible": len(feas), "repaired": n_rep,
+    stats = {"search":search, "n": len(scan), "feasible": len(feas), "repaired": n_rep,
              "reasons": dict(Counter(p["reason"] for p in scan if not p["feasible"])), "hints": hints}
     messages = []
-    if stop_scan < len(pts_u):
-        messages.append(f"粗扫描用了 {time_budget * 0.5:.0f} s 只跑完 {stop_scan}/{len(pts_u)} 点（可加大 time_budget 或减小 n_scan）")
+    if stop_scan < limit and time.time() > deadline:
+        messages.append(f"粗扫描用了 {time_budget * 0.5:.0f} s 只跑完 {stop_scan}/{limit} 点（可加大 time_budget 或减小 n_scan）")
     if n_rep:
         messages.append(f"偏置自愈：{n_rep} 个点尺寸变了以后偏置电压不再合适，已把电压型偏置调到可行平台的中点")
 
@@ -454,7 +485,7 @@ def optimize(nl, *, goals=None, variables=None, bounds=None, constraints=None, n
         seeds = sorted(scan, key=lambda p: p["F"])[:n_seeds]
 
     # ---- 3. LM
-    best, best_trace = None, []
+    best, best_trace = (np.array(seeds[0]["u"]), seeds[0]["F"]), []
     for si, sd in enumerate(seeds):
         if time.time() - t0 > time_budget:
             messages.append(f"到达时间预算（{time_budget:.0f} s），第 {si + 1} 个起点没有跑")
@@ -467,8 +498,6 @@ def optimize(nl, *, goals=None, variables=None, bounds=None, constraints=None, n
         if best is None or F_fin < best[1]:
             best, best_trace = (u_fin.copy(), F_fin), trace
         on("迭代", si + 1, len(seeds), f"起点 {si + 1}：残差 {sd['F']:.3g} → {F_fin:.3g}")
-    if best is None:
-        best, best_trace = u_nom.copy(), 0.5 * float(res_nom @ res_nom), []
     u_best = best[0]
 
     # ---- 4. 完整分析与报告
@@ -488,6 +517,9 @@ def optimize(nl, *, goals=None, variables=None, bounds=None, constraints=None, n
         v, ok = info.get(name, (None, False))
         if not ok:
             unmet.append(f"{name} {MT._fmt(name, v)} {MT.goal_text(name, g)}")
+    reason = infeasible_reason(r_fin, pr.ref)
+    if reason:
+        unmet.append("最终工作点不可行：" + reason)
     active = []
     for j, name in enumerate(pr.names):
         if u_best[j] <= 0.01:

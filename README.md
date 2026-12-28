@@ -1,4 +1,10 @@
-# cmos-studio
+# CMOS Studio 0.7.7
+
+在 ZCode 中更新 `valiantliu2006/cmos-studio` 市场并新开会话。用 `cmos_status` 检查运行中的版本，输入 `/course all` 或让助手读取 `cmos_help(topic="course")` 执行课程任务。详见[课程流程](skills/cmos-studio/references/course.md)。
+
+工作台首页可以输入“设计 1.8 V 共源放大器，负载 5 kΩ，交流增益大于 20 dB”，点击“生成电路图”，再选择“调这张图”。[设计示例和验证范围](skills/cmos-studio/references/design.md)
+
+修正了 MHz 目标单位换算，阻止平坦网表未定义参数进入 SpiceIn 交接。单位反馈运放扫共模范围时保持反馈接入。数字模板只验证理想开关逻辑。没有改变原始课程网表或引入 PDK。
 
 **[中文使用手册：快速连接 Virtuoso、聊天控制、实时调参、常见故障](docs/USER_GUIDE_CN.md)**
 
@@ -8,7 +14,7 @@ CMOS 电路智能设计与调参工具流（ZCode 插件）。在聊天里用自
 
 ## 安装（ZCode 插件市场）
 
-1. 在 ZCode 插件市场 → 添加 → 添加插件市场，选择本地克隆的仓库目录（根目录含 `marketplace.json`），或在版本合并发布后填写 `valiantliu2006/cmos-studio`。
+1. 在 ZCode 插件市场 → 添加 → 添加插件市场，选择本地克隆的仓库目录（根目录含 `marketplace.json`），或填写 `valiantliu2006/cmos-studio`。
 2. 核对源码和权限，在个人市场 `cmos-studio-market` 中安装 CMOS Studio。
 3. 核对 MCP 实际使用的 Python（需 numpy、scipy、mcp；0.7.x 支持配置解释器；旧宿主可生成兼容包，详见使用手册）。在工作区原有 `config/cadence.local.json` 保留 VMware 普通用户连接配置。
 4. 新建任务试用；更新源码后刷新市场源并更新插件，或按 ZCode 支持的方式重新加载会话。已安装插件为源码拷贝，不能只修改仓库而不更新插件。
@@ -23,7 +29,7 @@ CMOS 电路智能设计与调参工具流（ZCode 插件）。在聊天里用自
 
 ## 工具
 
-`cmos_status` `cmos_help` `cmos_describe` `cmos_analyze` `cmos_sweep` `cmos_sweep2` `cmos_sensitivity` `cmos_optimize` `cmos_loop_reset` `cmos_iterate` `cmos_loop_server` `cmos_spectre` `cmos_calibrate` `cmos_job` `cmos_jobs` `cmos_vm` `cmos_gui_control` `cmos_gui_observe` `cmos_gui_input` `cmos_display` `cmos_tune_start` `cmos_tune_control` `cmos_tune_edit` `cmos_panel`
+`cmos_course` `cmos_divider_measure` `cmos_design` `cmos_status` `cmos_help` `cmos_describe` `cmos_analyze` `cmos_sweep` `cmos_sweep2` `cmos_sensitivity` `cmos_optimize` `cmos_loop_reset` `cmos_iterate` `cmos_loop_server` `cmos_spectre` `cmos_calibrate` `cmos_job` `cmos_jobs` `cmos_vm` `cmos_gui_control` `cmos_gui_observe` `cmos_gui_input` `cmos_display` `cmos_tune_start` `cmos_tune_control` `cmos_tune_edit` `cmos_panel`
 说明见 `skills/cmos-studio/references/workflow.md`（运行时 `cmos_help(topic)` 返回同一份文件）。亮点：
 
 - **步进设计循环**：`cmos_loop_reset` + 反复 `cmos_iterate`——助手逐步“设数值 → 测试 → 看指标 → 改数值”，每步给出建议与理由，采纳/否决由助手（或用户）决定；

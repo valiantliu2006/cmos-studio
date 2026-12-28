@@ -11,7 +11,7 @@
     ],
     "PostToolUse": [
       {
-        "matcher":"(^|__|:|/)(cmos_display|cmos_tune_start|cmos_gui_control|cmos_panel)$",
+        "matcher":"(^|__|:|/)(cmos_display|cmos_design|cmos_course|cmos_tune_start|cmos_gui_control|cmos_panel)$",
         "hooks":[
           {"type":"process","command":"node","args":["${ZCODE_PLUGIN_ROOT}/hooks/display-context.mjs"],"timeoutMs":3000}
         ]
