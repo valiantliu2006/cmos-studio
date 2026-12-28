@@ -106,3 +106,20 @@ package installation/MCP verification in the built marketplace, UI discovery
 and manual native work-copy adapter against a real source export. Continue to
 keep experimental physical router out of the release until appropriate scope
 and real PDK evidence are established.
+
+## r5 native source capture (read-only, real host test pending)
+
+Added native/cmoslab_capture_ro.il and cmoslab/native_capture.py:
+read-only OA acquisition contract, literal parser, exact per-master mapping,
+independent orthogonal DBU bbox transform verification and source/target
+captured identity comparison. Native execution is NOT_RUN. The VMware helper
+only prepares a fresh 700 guest directory and copies the static script; the
+user consciously runs one CIW expression, then collects one fixed-name file.
+No shell cleanup, VM startup, GUI action, native mutation or arbitrary
+guest reads. See [Chinese procedure](NATIVE_CAPTURE_R5_CN.md). The standalone
+pack does not install or replace 0.7.0. Source must be the original
+waveform-producing cellview; no source file was accessible locally.
+Only supported scalar explicit connectivity is compiled. Inherited,
+hierarchical/switch, PCell callback and actual Spectre behavior remain
+unverified. Obtain actual capture before claiming native availability;
+do not merge this experiment into main until real host verification.

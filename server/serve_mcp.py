@@ -411,6 +411,43 @@ def cmos_native_schematic_dry_run(source: dict, stages: list[dict], target: dict
 
 
 @mcp.tool()
+def cmos_native_capture_from_text(capture_text: str, mapping: dict | None = None,
+                                  output_name: str = "native_capture") -> str:
+    """EXPERIMENTAL: parse an explicitly supplied read-only OA scalar capture.
+    No SKILL execution, path reads, VM startup or native writes. With no
+    mapping emit normalized capture and unresolved per-master/port template;
+    with an explicit complete mapping emit v1 source snapshot and digest.
+    Caller-supplied capture provenance/hierarchical netlisting remain unverified.
+    """
+    import json
+    import re
+    from cmoslab.native_capture import inspect, compile_snapshot, _write_new
+    from cmoslab.native_schematic import digest
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}",output_name):
+        return "Invalid output_name: use only letters, digits, _ or - (max 64)"
+    base=Path(os.environ["CMOSLAB_OUT"]).resolve()/"native_captures"/output_name
+    try:
+        result=inspect(capture_text.encode("utf-8"))
+        snapshot=compile_snapshot(result["capture"],mapping) if mapping is not None else None
+        base.mkdir(parents=True,exist_ok=False)
+        _write_new(base/"inspection.json",result)
+        _write_new(base/"mapping.template.json",result["mapping_template"])
+        outcome={"scope":result["scope"],"capture_sha256":result["capture_sha256"],
+                 "raw_sha256":result["raw_sha256"],"counts":result["capture"]["counts"],
+                 "inspection":str(base/"inspection.json"),
+                 "mapping_template":str(base/"mapping.template.json"),
+                 "native_write":False,"native_execution":"NOT_RUN"}
+        if snapshot is not None:
+            payload={"source_snapshot":snapshot,"source_sha256":digest(snapshot),
+                     "capture_sha256":result["capture_sha256"]}
+            _write_new(base/"source_snapshot.json",payload)
+            outcome.update({"snapshot":str(base/"source_snapshot.json"),"source_sha256":payload["source_sha256"]})
+        return json.dumps(outcome,ensure_ascii=False,indent=2)
+    except (ValueError,TypeError,KeyError,OSError) as ex:
+        return f"Native capture rejected: {ex}"
+
+
+@mcp.tool()
 def cmos_physical_plan_preview(spec: dict, technology: dict, placement: dict,
                                ports: list[dict], bounds: list[int],
                                output_name: str = "physical_preview") -> str:
