@@ -1,0 +1,35 @@
+name: Layout planner smoke tests
+on:
+  push:
+    branches: [feature/virtuoso-layout-planner]
+  pull_request:
+  workflow_dispatch:
+jobs:
+  python-and-browser:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Python unit tests
+        run: python -m unittest discover -s tests -p 'test_*layout*.py' -v
+      - name: Stage planner unit tests
+        run: python -m unittest discover -s tests -p 'test_stage_planner.py' -v
+      - name: JS syntax and electrical fixture smoke tests
+        run: |
+          node --check viewer/electrical_preflight.js
+          node tests/preflight_smoke.cjs
+      - name: Validate browser script syntax
+        run: |
+          python - <<'PY'
+          import re
+          from pathlib import Path
+          s=Path('viewer/index.html').read_text()
+          blocks=re.findall(r'<script(?:\s[^>]*)?>([\s\S]*?)</script>',s)
+          Path('/tmp/cmos_viewer_inline.js').write_text('\n'.join(blocks))
+          PY
+          node --check /tmp/cmos_viewer_inline.js
