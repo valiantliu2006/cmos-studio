@@ -76,3 +76,5 @@ SKILL 或 CAD 写操作，具体输入和未验证项见 docs/NATIVE_SCHEMATIC_D
 已有平坦候选或收到“根据确认网表自动绘制”时，先在内部确定候选电路网表，再调用 `cmos_netlist_drawing_prepare` 与 `cmos_confirmed_netlist_draw`，不把 stage/布局 JSON 工作转交用户。需要 Virtuoso 真正原生图时优先使用成熟的 Cadence SpiceIn 导入器，按 `cmos_help(topic="schematic")` 的新流程操作；必须严格区分 Xschem 实际网表读回和 Virtuoso 实机验收，后者只有真实日志与电气回读才能认定成功。
 
 多 `.SUBCKT` / `X` 层次网表使用 `cmos_hierarchy_prepare` 和 `cmos_hierarchy_draw`（无需用户手写布局 JSON）；先内部确认来源、目标、参数和模型后再冻结。生成的层次导入网表及独立 Xschem 展开预览用途不同。`cmos_hierarchy_spicein_stage_guest` 仅复制已确认层次数据，实际 Virtuoso 导入须使用全新独立库、实际 PDK 映射及原生检查；导出回读 `cmos_hierarchy_compare_spice`，不可把仅文本比对当作实机通过。
+
+在确认多个 `.SUBCKT` 的层次候选后，`cmos_hierarchy_draw` 可在实际安装 Xschem 时生成可编辑 native hierarchical .sch/.sym，检查 `native_xschem_hierarchy.comparison`。`EXACT_REAL_XSCHEM_HIERARCHY` 是已观察到真实 Xschem 的层次电气回读，不等于 Virtuoso/PDK/性能或物理验收。课程工作流原样保留，现场 Cadence 才是实机验收。

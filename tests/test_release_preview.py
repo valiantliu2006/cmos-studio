@@ -109,6 +109,8 @@ class ReleasePreview(unittest.TestCase):
                             self.assertTrue(Path(drawn['files']['selected']).is_file())
                             if os.environ.get('CMOSLAB_TEST_XSCHEM'):
                                 self.assertEqual(drawn['expanded_preview']['verification']['xschem_netlist'],'EXACT')
+                                self.assertEqual(drawn['native_xschem_hierarchy']['comparison'],'EXACT_REAL_XSCHEM_HIERARCHY')
+                                self.assertTrue(Path(drawn['files']['native_xschem_top']).is_file())
                             checked=json.loads((await session.call_tool('cmos_hierarchy_compare_spice',{**ctx,'readback':frozen['hierarchy']['native_netlist']})).content[0].text)
                             self.assertEqual(checked['comparison'],'EXACT_HIERARCHICAL_SPICE')
                             self.assertTrue(result2["conventional_audit"]["all_boundary_ports_wired"])

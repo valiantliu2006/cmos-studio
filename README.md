@@ -1,4 +1,4 @@
-# CMOS Studio 0.7.7
+# CMOS Studio 0.7.8
 
 在 ZCode 中更新 `valiantliu2006/cmos-studio` 市场并新开会话。用 `cmos_status` 检查运行中的版本，输入 `/course all` 或让助手读取 `cmos_help(topic="course")` 执行课程任务。详见[课程流程](skills/cmos-studio/references/course.md)。
 
@@ -159,3 +159,6 @@ MCP 调用的离线验证；并未实际运行 ZCode 宿主。GUI 输入现在�
 
 ## 0.7.6：层次网表与分层显示
 支持显式多 `.SUBCKT`、X 调用、作用域和参数绑定；保持真实子单元端口顺序，按实际单元拓扑自动出分图及独立 Xschem 展开读回。层次原网表用于真实 SpiceIn，未知参数只允许参考预览，不进行猜值/导入。详见 [R11](docs/NETLIST_FIRST_R11.md)。
+
+## 0.7.8：真正可编辑的 Xschem 层次电路
+保留 0.7.7 的课程自动工作流、选型、调参回填、波形测量。在确认层次网表后复用实际 Xschem Make Symbol 生成子单元及真实原生层次图，并运行独立层次 SPICE 电气回读。原生导入仍优先真实 Virtuoso/SpiceIn、需 PDK 与本机证据。见 [R12](docs/NETLIST_FIRST_R12.md)。

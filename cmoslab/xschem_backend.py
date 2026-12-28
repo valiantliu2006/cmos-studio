@@ -114,7 +114,11 @@ def emit(spec,result):
         # differential input. Avoid drawing port text directly on the rail.
         dx=sum(q[0]-p[0] for q in neigh)
         sym={"inputs":"ipin","outputs":"opin","power":"iopin","ground":"iopin"}[role]
-        flip=int(dx<0) if role=="inputs" else int(dx>0)
+        if "native_port_directions" in spec:
+            sym={"I":"ipin","O":"opin","B":"iopin"}[spec["native_port_directions"][n]]
+        # Bidirectional signal ports may be displayed on the input side.
+        # Orient by actual installed port symbol, never by geometric role.
+        flip=int(dx<0) if sym=="ipin" else int(dx>0)
         placements.append((n,(x,y),sym,0,flip))
     for island in result["net_islands"]:
         n=island["net"];anchor=tuple(island["label"])
@@ -153,7 +157,8 @@ def emit(spec,result):
             placements.append((n,(x,y),"lab_pin",0,int(x>=cx)))
     for j,(n,(x,y),sym,r,f) in enumerate(placements):
         atom(n,"label")
-        lines.append(f"C {{devices/{sym}.sym}} {x} {y} {r} {f} {{name=__CMOS_PORT_{j} lab={n}}}")
+        pin_order=f" sim_pinnumber={order.index(n)+1}" if "native_port_directions" in spec and sym in ("ipin","opin","iopin") else ""
+        lines.append(f"C {{devices/{sym}.sym}} {x} {y} {r} {f} {{name=__CMOS_PORT_{j} lab={n}{pin_order}}}")
     # Independent geometry check on all native orthogonal segments (including
     # adapters); reject ANY different-net meeting or overlap, not just endpoints.
     # Cell buckets limit pair checks. Bounding boxes of orthogonal segments
