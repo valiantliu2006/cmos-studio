@@ -78,6 +78,7 @@ class StageDrawing(Drawing):
     """Extend original proven grid drawing with hierarchical and boundary ports."""
     def text(self, x, y, s, anchor="start", cls="sym-t", target=None):
         if s and not (cls == "sym-t" and s in {"NMOS", "PMOS"}):
+            if cls=="sym-t":s=getattr(self,"display_names",{}).get(s,s)
             super().text(x, y, s, anchor, cls, target)
 
     def pin(self,d,role,x,y,side):
@@ -86,7 +87,16 @@ class StageDrawing(Drawing):
         p=Pin(d.name,role,d.ports[role],(x,y),side)
         self.pins.append(p)
         px,py=x*STEP,y*STEP
-        if side=="left":
+        if getattr(self,"conventional",False):
+            # Only a selected island anchor is rendered. Reserve ordinary
+            # symbol/name text now; visible pin-label geometry is audited later.
+            a="end" if side=="left" else "start"
+            x=px-5 if side=="left" else px+5
+            y=py-5 if side in ("left","right","top") else py+4
+            if side=="left" and d.source.get("_conventional_orientation",())[0:1]==("horizontal",) and d.kind in ("pmos","nmos"):
+                y=py+16
+            self.port_labels[p]=f'<text class="net-t" font-size="13" x="{x}" y="{y}" text-anchor="{a}">{escape(p.net)}</text>'
+        elif side=="left":
             self.text(px-5,py-5,p.net,"end","net-t",p)
         else:
             self.text(px+5,py-5 if side=="right" else py+4,p.net,"start","net-t",p)
@@ -96,7 +106,117 @@ class StageDrawing(Drawing):
         block = self.blocks[self.owner[d.name]]
         # A coupling capacitor draws left-to-right. Select orientation from
         # explicitly declared input net, not from guessed terminal names.
-        explicit=d.source.get("_presentation_horizontal")
+        orient=d.source.get("_conventional_orientation")
+        if getattr(self,"conventional",False) and orient and orient[0] in ("dff","rf_port","divider_core"):
+            x,y=gx*STEP,gy*STEP;kind=orient[0];roles={r.lower():r for r in d.ports}
+            if kind=="dff":
+                w,h=50,100
+                pins=[("d",-6,-8,"left"),("ck",-6,0,"left"),("ckn",-6,8,"left"),
+                      ("qbar",6,-8,"right"),("q",6,8,"right"),("vdd",0,-13,"top"),("vss",0,13,"bottom")]
+            elif kind=="rf_port":
+                w,h=40,40;pins=[("plus",5,0,"right"),("minus",0,6,"bottom")]
+            else:
+                w,h=40,40;pins=[("clk_bias",-5,0,"left"),("out",5,0,"right"),("vdd",0,-6,"top"),("vss",0,6,"bottom")]
+            self.block(x-w-1,y-h-1,x+w+1,y+h+1)
+            self.symbols.append(f'<g data-device="{escape(d.name,quote=True)}" data-kind="subckt">')
+            self.symbols.append(f'<rect class="sym" x="{x-w}" y="{y-h}" width="{2*w}" height="{2*h}"/>')
+            self.text(x,y+4,d.name,"middle")
+            for rr,dx,dy,side in pins:
+                px,py=x+dx*10,y+dy*10
+                self.pin(d,roles[rr],gx+dx,gy+dy,side)
+                if side in ("left","right"):
+                    sx=x+(-w if side=="left" else w);self.line(sx,py,px,py)
+                    if kind=="dff":self.text(sx+(4 if side=="left" else -4),py-5,rr.upper(),"start" if side=="left" else "end")
+                else:
+                    sy=y+(-h if side=="top" else h);self.line(px,sy,px,py)
+            self.symbols.append("</g>")
+            return
+        if getattr(self,"conventional",False) and orient and orient[0]=="opamp":
+            x,y=gx*STEP,gy*STEP
+            roles={r.lower():r for r in d.ports};real="vinp" in roles
+            pos,neg=("vinp","vinn") if real else ("vin_p","vin_n")
+            vd,vs=("vdd","vss") if real else ("vspply_p","vspply_n")
+            ob="vb" if real else "vref";oy=4 if real else -4
+            self.block(x-51,y-101,x+51,y+101)
+            self.symbols.append(f'<g data-device="{escape(d.name,quote=True)}" data-kind="subckt">')
+            self.poly([(x-50,y-100),(x+50,y),(x-50,y+100),(x-50,y-100)])
+            for rr,dy,symbol in ((neg,-7,"−"),(pos,7,"+")):
+                self.pin(d,roles[rr],gx-6,gy+dy,"left");self.line(x-60,y+10*dy,x-50,y+10*dy)
+                self.text(x-38,y+10*dy+4,symbol,"middle")
+            self.pin(d,roles["vout"],gx+7,gy,"right");self.line(x+50,y,x+70,y)
+            self.pin(d,roles[vd],gx,gy-13,"top");self.line(x,y-130,x,y-50)
+            self.pin(d,roles[vs],gx,gy+13,"bottom");self.line(x,y+50,x,y+130)
+            self.pin(d,roles[ob],gx+7,gy+oy,"right")
+            self.line(x+10,y+oy*10,x+70,y+oy*10)
+            self.text(x-30,y+4,d.name,"middle")
+            self.symbols.append("</g>")
+            return
+        if getattr(self,"conventional",False) and orient and orient[0] in ("logic_tg","logic_inv"):
+            x,y=gx*STEP,gy*STEP
+            roles={r.lower():r for r in d.ports}
+            self.block(x-41,y-31,x+41,y+31)
+            self.symbols.append(f'<g data-device="{escape(d.name,quote=True)}" data-kind="subckt">')
+            if orient[0]=="logic_inv":
+                self.pin(d,roles["a"],gx-5,gy,"left");self.pin(d,roles["y"],gx+5,gy,"right")
+                self.pin(d,roles["vdd"],gx,gy-4,"top");self.pin(d,roles["vss"],gx,gy+4,"bottom")
+                self.line(x-50,y,x-22,y);self.poly([(x-22,y-21),(x+19,y),(x-22,y+21),(x-22,y-21)])
+                self.circle(x+24,y,5);self.line(x+29,y,x+50,y)
+                self.line(x,y-40,x,y-10);self.line(x,y+10,x,y+40)
+                self.text(x-18,y-25,d.name,"end")
+            else:
+                a,b=("b","a") if orient[1] else ("a","b")
+                self.pin(d,roles[a],gx-5,gy,"left");self.pin(d,roles[b],gx+5,gy,"right")
+                self.pin(d,roles["en"],gx-2,gy-4,"top");self.pin(d,roles["enb"],gx-2,gy+4,"bottom")
+                self.pin(d,roles["vdd"],gx+3,gy-4,"top");self.pin(d,roles["vss"],gx+3,gy+4,"bottom")
+                self.symbols.append(f'<rect class="sym" x="{x-40}" y="{y-30}" width="80" height="60"/>')
+                self.line(x-50,y,x-40,y);self.line(x+40,y,x+50,y)
+                self.poly([(x-25,y-10),(x,y),(x-25,y+10),(x-25,y-10)])
+                self.poly([(x+25,y-10),(x,y),(x+25,y+10),(x+25,y-10)])
+                for xx in (-20,30):
+                    self.line(x+xx,y-40,x+xx,y-30);self.line(x+xx,y+30,x+xx,y+40)
+                self.text(x-46,y-15,d.name,"end")
+            self.symbols.append("</g>")
+            return
+        if getattr(self,"conventional",False) and orient and orient[0]=="mirror" and d.kind in ("pmos","nmos"):
+            x,y=gx*STEP,gy*STEP
+            self.block(x-31,y-31,x+31,y+31)
+            self.symbols.append(f'<g data-device="{escape(d.name,quote=True)}" data-kind="{d.kind}">')
+            top,bot=("s","d") if d.kind=="pmos" else ("d","s")
+            self.pin(d,top,gx,gy-4,"top");self.pin(d,bot,gx,gy+4,"bottom")
+            self.pin(d,"g",gx+4,gy,"right");self.pin(d,"b",gx-4,gy,"left")
+            self.line(x,y-40,x,y-15);self.line(x,y+15,x,y+40)
+            for a,b in ((-15,-7),(-4,4),(7,15)):self.line(x,y+a,x,y+b)
+            self.line(x+10,y-16,x+10,y+16);self.line(x+10,y,x+40,y)
+            self.line(x-40,y,x,y)
+            head,direction=(x-4,1) if d.kind=="nmos" else (x-19,-1)
+            self.poly([(head-direction*6,y-4),(head,y),(head-direction*6,y+4)])
+            self.text(x+13,y-23,d.name,"start")
+            self.symbols.append("</g>")
+            return
+        if getattr(self,"conventional",False) and orient and d.kind in ("pmos","nmos") and orient[0]=="horizontal":
+            _,left_net,gate_dir=orient
+            x,y=gx*STEP,gy*STEP
+            sign=-1 if gate_dir=="up" else 1
+            left=next(r for r in ("d","s") if d.ports[r]==left_net)
+            right=next(r for r in ("d","s") if r!=left)
+            self.block(x-31,y-31,x+31,y+31)
+            self.symbols.append(f'<g data-device="{escape(d.name,quote=True)}" data-kind="{d.kind}">')
+            # Horizontal channel, insulated control above/below. Keep bulk
+            # explicitly drawn and preserve actual D/S assignments.
+            self.pin(d,left,gx-4,gy,"left");self.pin(d,right,gx+4,gy,"right")
+            self.pin(d,"g",gx,gy+4*sign,"top" if sign<0 else "bottom")
+            self.pin(d,"b",gx,gy-4*sign,"bottom" if sign<0 else "top")
+            self.line(x-40,y,x-15,y);self.line(x+15,y,x+40,y)
+            for a,b in ((-15,-7),(-4,4),(7,15)):self.line(x+a,y,x+b,y)
+            self.line(x-16,y+10*sign,x+16,y+10*sign)
+            self.line(x,y+40*sign,x,y+10*sign)
+            self.line(x,y,x,y-40*sign)
+            arrow=sign if d.kind=="nmos" else -sign
+            self.poly([(x-4,y-12*sign-arrow*6),(x,y-12*sign),(x+4,y-12*sign-arrow*6)])
+            self.text(x-19,y-16,d.name,"end")
+            self.symbols.append("</g>")
+            return
+        explicit=(orient[1] if orient and orient[0]=="horizontal" else d.source.get("_presentation_horizontal"))
         if (getattr(self,"compact",False) and d.kind in ("C","R") and
                 (explicit in ("a","b") or (d.kind=="C" and
                 all(_classify(n,self.ports) not in RAIL for n in d.ports.values())))):
@@ -426,6 +546,13 @@ def plan(spec,optimize=True,*,presentation=None):
     """
     if not optimize or presentation is False:
         return _plan(spec,optimize,False)
+    if presentation=="conventional":
+        return _plan(spec,True,True,convention=True)
+    if presentation is None and len(spec["devices"])<=32:
+        try:
+            return _plan(spec,True,True,convention=True)
+        except ValueError:
+            pass  # unsupported or not geometrically admissible; no fake pass
     if presentation is True:
         return _plan(spec,True,True,parallel_aware=len(spec["devices"])<=16)
     reference,svg0=_plan(spec,True,False)
@@ -502,10 +629,54 @@ def audit_labels(svg):
     return len(labels)
 
 
-def _plan(spec, optimize=True, presentation=False, rail_first=False, boundary_first=False, parallel_aware=False):
+def audit_conventional(svg, drawing, routed, groups, islands, boundary, skeleton, rail_nets):
+    """Strict visual/topological gate independent of compactness proxy."""
+    counts=defaultdict(int)
+    for i in islands:counts[i["net"]]+=1
+    split={n for n,k in counts.items() if k>1}
+    allowed=skeleton.named_nets | rail_nets
+    if split-allowed:raise ValueError("Convention split critical signal: "+str(sorted(split-allowed)))
+    term_points={p.point for p in drawing.pins}
+    for n,ss in routed.items():
+        deg=defaultdict(int)
+        for a,b in ss:deg[a]+=1;deg[b]+=1
+        if any(k==1 and p not in term_points for p,k in deg.items()):
+            raise ValueError("Convention has a dangling wire")
+    for p,_,n in boundary:
+        if not any(i["net"]==n and list(p.point) in i["terminals"] and len(i["terminals"])>1 for i in islands):
+            raise ValueError("Convention has an isolated boundary port")
+    # Independent rendered text geometry, including wires through visible
+    # labels. Avoid treating a disconnected label as a drawn connection.
+    root=ET.fromstring(svg);ns="{http://www.w3.org/2000/svg}"
+    segments=[(float(e.get("x1")),float(e.get("y1")),float(e.get("x2")),float(e.get("y2")))
+              for e in root.iter(ns+"line") if e.get("class")=="wire"]
+    for t in root.iter(ns+"text"):
+        x,y=float(t.get("x")),float(t.get("y"))
+        w=label_extent(t.text or "");a=t.get("text-anchor")
+        l=x-(w if a=="end" else w/2 if a=="middle" else 0)
+        if l<0 or l+w>drawing.w*STEP or y-13<0 or y+3>drawing.h*STEP:
+            raise ValueError("Convention text clipped: "+str(t.text))
+        if any(min(x1,x2)<l+w and max(x1,x2)>l and min(y1,y2)<y+2 and max(y1,y2)>y-13 for x1,y1,x2,y2 in segments):
+            raise ValueError("Convention wire through text: "+str(t.text))
+    return {"critical_signal_islands":"ONE_PER_NET","intentional_named_nets":sorted(split),
+            "all_boundary_ports_wired":True,"dangling_wire_ends":0,"wire_text_overlap":0,"text_clipping":0}
+
+
+def _plan(spec, optimize=True, presentation=False, rail_first=False, boundary_first=False, parallel_aware=False, convention=False):
     ds, ports, blocks, owner, graph = validate(spec)
     slots, order, starts, dx, dy, width, height, initial_cost,final_cost,template_name = _plan_slots(ds,ports,blocks,owner,graph,optimize,presentation,parallel_aware)
+    skeleton=None
+    if convention:
+        from .conventional_templates import build
+        skeleton=build([Device(d["name"],d["kind"] if d["kind"] in ("pmos","nmos","subckt") else d["kind"].upper(),"",dict(d["pins"]),d) for d in ds],ports,owner,order)
+        if skeleton is None:raise ValueError("No exact conventional template")
+        if not skeleton.complete() or set(skeleton.boundaries)!={(k,n) for k,ns in ports.items() for n in ns}:
+            raise ValueError("Convention missing device or boundary")
+        slots,width,height,template_name=skeleton.slots,skeleton.width,skeleton.height,skeleton.name
+        initial_cost=final_cost=0
     drawing = StageDrawing(width,height,())
+    drawing.conventional=bool(skeleton)
+    drawing.display_names=getattr(skeleton,"display_names",{}) if skeleton else {}
     drawing.blocks,drawing.owner,drawing.ports=blocks,owner,ports
     drawing.compact=optimize
     drawing.presentation=presentation
@@ -554,26 +725,40 @@ def _plan(spec, optimize=True, presentation=False, rail_first=False, boundary_fi
                 if admissible:
                     y=min(admissible,key=lambda r:(abs(r-peer.point[1]),r))
                 used_port_rows.append(y)
+            if skeleton:
+                x,y=skeleton.boundaries[cat,n]
             # Distinct identity outside the source device namespace.
             dummy=Device(f"@PORT:{cat}:{i}", "port", "", {cat:n}, {})
             p=drawing.pin(dummy,cat,x,y,side)
             boundary.append((p,cat,n))
     # Reserve title rows, not routing corridors between columns.
-    for sid in order:
-        drawing.text(starts[sid]*STEP+20,100,sid, "start","stage-name")
+    if not skeleton:
+        for sid in order:
+            drawing.text(starts[sid]*STEP+20,100,sid, "start","stage-name")
     rail_nets={p.net for p in drawing.pins if _classify(p.net,ports) in RAIL}
     # Route directly onto same-net islands, not an arbitrary fixed point.
-    prior=None
-    if presentation and (rail_first or boundary_first):
-        prior=_connect_explicit_ports(drawing,{},boundary if boundary_first else [b for b in boundary if b[1] in RAIL],rail_nets)
-    routed=route(drawing,rail_nets,max_distance=76,max_cost=100,prior=prior)
-    if optimize:
-        counts=defaultdict(int)
-        for p in drawing.pins: counts[p.net]+=1
-        named=rail_nets | {n for n,c in counts.items() if c>20}
-        routed=_local_named_routes(drawing,routed,named-set(prior or {}),owner)
-    if presentation:
-        routed=_connect_explicit_ports(drawing,routed,boundary,rail_nets)
+    if skeleton:
+        routed=defaultdict(set)
+        for net,points in skeleton.paths:
+            for a,b in zip(points,points[1:]):
+                if a[0]!=b[0] and a[1]!=b[1]:raise ValueError("Non-orthogonal conventional route")
+                dx=(b[0]>a[0])-(b[0]<a[0]);dy=(b[1]>a[1])-(b[1]<a[1])
+                for i in range(abs(b[0]-a[0])+abs(b[1]-a[1])):
+                    x,y=a[0]+i*dx,a[1]+i*dy;q=(x+dx,y+dy)
+                    if not all(0<=u<width and 0<=v<height for u,v in ((x,y),q)):raise ValueError("Route outside canvas")
+                    routed[net].add(tuple(sorted(((x,y),q))))
+    else:
+        prior=None
+        if presentation and (rail_first or boundary_first):
+            prior=_connect_explicit_ports(drawing,{},boundary if boundary_first else [b for b in boundary if b[1] in RAIL],rail_nets)
+        routed=route(drawing,rail_nets,max_distance=76,max_cost=100,prior=prior)
+        if optimize:
+            counts=defaultdict(int)
+            for p in drawing.pins: counts[p.net]+=1
+            named=rail_nets | {n for n,c in counts.items() if c>20}
+            routed=_local_named_routes(drawing,routed,named-set(prior or {}),owner)
+        if presentation:
+            routed=_connect_explicit_ports(drawing,routed,boundary,rail_nets)
     validate_wires(drawing,routed)
     groups=defaultdict(set)
     for p in drawing.pins: groups[p.net].add(p.point)
@@ -614,9 +799,10 @@ def _plan(spec, optimize=True, presentation=False, rail_first=False, boundary_fi
             ends.append(drawing.port_labels[p])
         ends.append('</g>')
     svg=(f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width*STEP} {height*STEP}" width="{width*STEP}" height="{height*STEP}">'
-         '<style>.sym{stroke:#273c4e;stroke-width:1.5;fill:none}.sym-t,.net-t,.stage-name{font:13px monospace;fill:#26384b}.net-t{fill:#087c90}.stage-name{font-weight:bold;fill:#345b9a}.wire{stroke:#087c90;stroke-width:1.6;fill:none}.terminal,.dot{fill:#087c90}</style>'
+         '<style>.sym{stroke:#273c4e;stroke-width:1.5;fill:none}.sym-t,.net-t,.stage-name{font:13px monospace;fill:#26384b}.net-t{fill:#087c90}.stage-name{font-weight:bold;fill:#345b9a}.wire{stroke:#087c90;stroke-width:1.6;stroke-linecap:round;fill:none}.terminal,.dot{fill:#087c90}</style>'
          '<rect width="100%" height="100%" fill="#f7fbfe"/>'+"".join(wires+drawing.symbols+dots+drawing.labels+ends)+"</svg>")
     visible_labels=audit_labels(svg)
+    conventional_audit=audit_conventional(svg,drawing,routed,groups,islands,boundary,skeleton,rail_nets) if skeleton else None
     result={"kind":"stage_schematic","presentation_candidate":presentation,"presentation_template":template_name,"rail_first":rail_first,"boundary_first":boundary_first,"parallel_aware":parallel_aware, "stage_order":order,"feedback_groups":graph["feedback_groups"],
             "coordinates":{n:[x*STEP,y*STEP] for n,(_,x,y) in slots.items()},
             "source_terminals":[{"device":p.device,"role":p.role,"net":p.net,"point":list(p.point)} for p in source_pins],
@@ -633,6 +819,9 @@ def _plan(spec, optimize=True, presentation=False, rail_first=False, boundary_fi
                        "logical_islands":len(islands),"visible_labels":visible_labels,"initial_alignment_cost":initial_cost,"final_alignment_cost":final_cost},
             "verification":{"source_terminal_map":"EXACT","grid_wires":"VALIDATED","cross_net_wire_intersections":0,"conservative_text_overlap":0,
                             "physical_layout":"NOT_GENERATED","drc":"NOT_RUN","lvs":"NOT_RUN","pex":"NOT_RUN"}}
+    if conventional_audit:
+        result["conventional_audit"]=conventional_audit
+        result["display_instance_names"]=dict(drawing.display_names)
     return result,svg
 
 
@@ -643,6 +832,20 @@ def report_html(result, svg, baseline, baseline_svg, view_links=""):
         for k,v in result["metrics"].items())
     findings="".join(f"<li>{escape(f['severity'])}: {escape(f['code'])} {escape(str(f['device'] or ''))} {escape(str(f['net'] or ''))}</li>"
                      for f in result["topology_diagnostics"]["findings"])
+    audit=result.get("conventional_audit")
+    style_note=("<p><strong>按电路拓扑生成：</strong>主要信号网均为单一连续实线，所有边界已连接。"
+                "仅电源、已明确识别的时钟或偏置允许同名标签分隔；仍需原生电气核验。</p>"
+                if audit else "<p><strong>通用预览：</strong>没有通过专用电路图面规范门槛，不能视为提交用正式原理图。</p>")
+    aliases=result.get("display_instance_names",{})
+    rows=[]
+    for d in result["source_devices"]:
+        values={k:d[k] for k in ("reference_params","params","parameters","w","l","value","model","reference_master") if k in d}
+        if values or d["name"] in aliases:
+            rows.append("<tr><td>"+escape(d["name"])+"</td><td>"+escape(aliases.get(d["name"],d["name"]))+
+                        "</td><td>"+escape(json.dumps(values,ensure_ascii=False,sort_keys=True))+"</td></tr>")
+    value_table=("<h2>来源器件参数与实例全名（非实机回读）</h2><p>原样显示来源已有字段，不补猜器件值；"
+                 "reference_params 是参考/报告数据。</p><table><thead><tr><th>源实例全名</th><th>图面标识</th>"
+                 "<th>已提供参数 / 模型</th></tr></thead><tbody>"+"".join(rows)+"</tbody></table>") if rows else ""
     return """<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>CMOS Studio | 逐级几何检查</title><style>
 body{font:15px system-ui;margin:18px;background:#0d192a;color:#edf5ff}main{max-width:1440px;margin:auto}header,p{max-width:950px}
@@ -650,11 +853,11 @@ button{font:inherit;background:#233e5c;color:inherit;border:1px solid #65819b;pa
 button[aria-pressed=true]{background:#126b69}#canvas{overflow:auto;background:#f7fbfe;border-radius:8px;max-height:72vh}
 #canvas svg{display:block;width:auto;height:auto}table{border-collapse:collapse;margin:10px 0}td,th{border:1px solid #49627b;padding:5px 14px;text-align:left}
 small{color:#b4cde5}</style><main><header><h1>逐级布局 · 实际 Python 求解结果</h1>
-<p>仅原理图几何；同名标签连接逻辑网络，未生成物理金属，DRC / LVS / PEX 均未执行。</p></header>
+<p>仅原理图几何；同名标签连接逻辑网络，未生成物理金属，DRC / LVS / PEX 均未执行。</p>"""+style_note+"""</header>
 <div style="display:flex;gap:8px;flex-wrap:wrap"><button id="opt" aria-pressed="true">优化后</button><button id="base" aria-pressed="false">优化前</button>
 <button id="smaller">− 缩小</button><button id="larger">+ 放大</button><button id="fit">适应窗口</button></div>
 <div id="canvas">"""+svg+"""</div><template id="before">"""+baseline_svg+"""</template><template id="after">"""+svg+"""</template>
-"""+view_links+"""<h2>实际指标对照</h2><table><thead><tr><th>指标</th><th>优化前</th><th>优化后</th></tr></thead><tbody>"""+metrics+"""</tbody></table>
+"""+view_links+value_table+"""<h2>实际指标对照</h2><table><thead><tr><th>指标</th><th>优化前</th><th>优化后</th></tr></thead><tbody>"""+metrics+"""</tbody></table>
 <h2>启发式电气诊断</h2><ul>"""+(findings or "<li>未发现本检查范围内的提示项（不等于电气签核）</li>")+"""</ul><small>精确端口映射及线路网格检查；不能替代真实 PDK 版图规则。</small></main>
 <script>const canvas=document.querySelector('#canvas');let zoom=1;function change(name){canvas.replaceChildren(document.getElementById(name).content.cloneNode(true));zoom=1;resize();document.getElementById('base').setAttribute('aria-pressed',name==='before');document.getElementById('opt').setAttribute('aria-pressed',name==='after')}function resize(){const s=canvas.querySelector('svg');s.style.width=(Number(s.getAttribute('width'))*zoom)+'px'}document.getElementById('base').onclick=()=>change('before');document.getElementById('opt').onclick=()=>change('after');document.getElementById('smaller').onclick=()=>{zoom=Math.max(.1,zoom/1.25);resize()};document.getElementById('larger').onclick=()=>{zoom=Math.min(4,zoom*1.25);resize()};document.getElementById('fit').onclick=()=>{zoom=canvas.clientWidth/Number(canvas.querySelector('svg').getAttribute('width'));resize()};</script></html>"""
 
@@ -667,10 +870,10 @@ def export(spec,destination):
     def key(r):
         m=r["metrics"]
         return (m["logical_islands"], -m["wired_source_terminals"], m["wire_length_px"], m["final_alignment_cost"])
-    selected = key(candidate) <= key(baseline)
+    selected = "conventional_audit" in candidate or key(candidate) <= key(baseline)
     result,svg=(candidate,candidate_svg) if selected else (baseline,baseline_svg)
     result=dict(result,optimization={"candidate_selected":selected,
-               "selection_order":["logical_islands","-wired_source_terminals","wire_length_px","final_alignment_cost"],
+               "selection_order":(["strict_conventional_audit"] if "conventional_audit" in candidate else ["logical_islands","-wired_source_terminals","wire_length_px","final_alignment_cost"]),
                "candidate_metrics":candidate["metrics"]})
 
     p=Path(destination).resolve()
@@ -693,7 +896,8 @@ def export(spec,destination):
     (p/"review.html").write_text(report_html(result,svg,baseline,baseline_svg,view_links),encoding="utf-8")
     result["baseline_metrics"]=baseline["metrics"]
     (p/"layout_plan.json").write_text(json.dumps(result,indent=2,ensure_ascii=False),encoding="utf-8")
-    return {"svg":str(p/"schematic.svg"),"plan":str(p/"layout_plan.json"),"review":str(p/"review.html"),"verification":result["verification"],"metrics":result["metrics"]}
+    return {"svg":str(p/"schematic.svg"),"plan":str(p/"layout_plan.json"),"review":str(p/"review.html"),"verification":result["verification"],"metrics":result["metrics"],
+            "conventional_audit":result.get("conventional_audit")}
 
 
 if __name__=="__main__":
