@@ -311,7 +311,7 @@ def _components(points, edges):
     return islands
 
 
-def route(drawing, named, *, max_distance=35, max_cost=45):
+def route(drawing, named, *, max_distance=35, max_cost=45, prior=None):
     """Greedily connect nearby islands, leaving exact labels on all islands.
 
     Occupancy is reserved only after a successful route. The attempt budget
@@ -321,14 +321,17 @@ def route(drawing, named, *, max_distance=35, max_cost=45):
     for p in drawing.pins:
         groups[p.net].append(p)
     terminal_points = {p.point for p in drawing.pins}
-    used, routed = set(), {}
+    routed={net:set(edges) for net,edges in (prior or {}).items()}
+    used={p for edges in routed.values() for e in edges for p in e}
     for n, ps in sorted(groups.items(), key=lambda item: (len(item[1]), item[0])):
         if n in named or len(ps) < 2 or len(ps) > 20:
             continue
         points = {p.point for p in ps}
-        blocked = (drawing.blocked | terminal_points | used) - points
-        islands = [{p} for p in sorted(points)]
-        edges, attempts = set(), 0
+        edges=set(routed.get(n,set()))
+        own={p for edge in edges for p in edge}
+        blocked = (drawing.blocked | terminal_points | used) - points - own
+        islands = _components(points,edges)
+        attempts = 0
         while len(islands) > 1 and attempts < 64:
             candidates = []
             for i, aa in enumerate(islands):
