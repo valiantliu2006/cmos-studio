@@ -57,7 +57,7 @@ def stage_plan(spec, prior=None):
     A net connecting a producer to a consumer defines a directed edge.
     Feedback SCCs are grouped and flagged for dedicated return channels.
     """
-    from .layout_planner import validate, _classify
+    from .layout_planner import validate, _classify, _norm
     devices, ports = validate(spec)
     blocks = spec.get("stages")
     if not isinstance(blocks, list) or not blocks:
@@ -74,9 +74,9 @@ def stage_plan(spec, prior=None):
                 raise ValueError(f"unknown or multiply owned device {name}")
             owner[name] = sid
         for net in block.get("inputs", []):
-            consumed[str(net)].add(sid)
+            consumed[_norm(net)].add(sid)
         for net in block.get("outputs", []):
-            produced[str(net)].add(sid)
+            produced[_norm(net)].add(sid)
     if set(owner) != device_names:
         raise ValueError(f"unassigned devices: {sorted(device_names-set(owner))}")
     # Reject stage declarations that contradict the actual device pin netlist.
@@ -86,7 +86,7 @@ def stage_plan(spec, prior=None):
     for block in blocks:
         sid = str(block["id"])
         for n in list(block.get("inputs", [])) + list(block.get("outputs", [])):
-            if n not in nets_by_stage[sid]:
+            if _norm(n) not in nets_by_stage[sid]:
                 raise ValueError(f"stage {sid} declares disconnected port {n}")
     graph = {s: set() for s in stage_ids}
     for net, sources in produced.items():
