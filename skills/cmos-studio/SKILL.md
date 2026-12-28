@@ -63,3 +63,6 @@ display_groups 分图，向用户展示实际 SVG/HTML、端子映射和诊断�
 需要准备原始 Virtuoso 工作副本时，只能先用
 `cmos_native_schematic_dry_run` 校验完整真实来源与目标；它不执行任何
 SKILL 或 CAD 写操作，具体输入和未验证项见 docs/NATIVE_SCHEMATIC_DRY_RUN_R4.md。
+
+### 自动绘制需求驱动的电路（R10）
+收到“给定要求后自动画电路图”或“根据确认网表自动绘制”时，先在内部确定候选电路网表，再调用 `cmos_netlist_drawing_prepare` 与 `cmos_confirmed_netlist_draw`，不把 stage/布局 JSON 工作转交用户。需要 Virtuoso 真正原生图时优先使用成熟的 Cadence SpiceIn 导入器，按 `cmos_help(topic="schematic")` 的新流程操作；必须严格区分 Xschem 实际网表读回和 Virtuoso 实机验收，后者只有真实日志与电气回读才能认定成功。

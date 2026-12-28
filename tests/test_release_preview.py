@@ -69,5 +69,18 @@ class ReleasePreview(unittest.TestCase):
                             result2=json.loads(compact.content[0].text)
                             self.assertEqual(result2["verification"]["source_terminal_map"],"EXACT")
                             self.assertEqual(result2["metrics"]["wired_rail_ports"],2)
+                            from test_confirmed_draw import INV,MODELS,PORTS
+                            args={"netlist":INV,"model_types":MODELS,"ports":PORTS}
+                            frozen=await session.call_tool("cmos_netlist_drawing_prepare",args)
+                            data=json.loads(frozen.content[0].text)
+                            drawing=await session.call_tool("cmos_confirmed_netlist_draw",{**args,
+                                 "expected_source_sha256":data["source_sha256"],"output_name":"netlist_first"})
+                            r3=json.loads(drawing.content[0].text)
+                            self.assertTrue(Path(r3["files"]["xschem"]).is_file())
+                            self.assertTrue(Path(r3["files"]["spicein"]).is_file())
+                            self.assertEqual(r3["verification"]["native_virtuoso"],"NOT_RUN")
+                            self.assertIn(r3["verification"]["xschem_netlist"],("EXACT","NOT_RUN"))
+                            if os.environ.get("CMOSLAB_TEST_XSCHEM"):
+                                self.assertEqual(r3["verification"]["xschem_netlist"],"EXACT")
                             self.assertTrue(result2["conventional_audit"]["all_boundary_ports_wired"])
         asyncio.run(run())

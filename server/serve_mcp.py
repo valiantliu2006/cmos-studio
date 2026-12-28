@@ -391,6 +391,80 @@ def cmos_layout_plan(spec: dict, output_name: str = "layout_preview") -> str:
 
 
 @mcp.tool()
+def cmos_netlist_drawing_prepare(netlist: str, model_types: dict, ports: dict) -> str:
+    """First freeze a candidate netlist internally after the design reasoning.
+    Strict flat SPICE M/R/C/L/V/I or one isolated .subckt only, four explicit MOS pins, literal values,
+    no guessed model polarity, no ignored directives. Give explicit input,
+    output, power and ground names. Check entire source and use returned digest
+    in cmos_confirmed_netlist_draw; no stage descriptions needed.
+    Preparation verifies syntax and pin identity, not actual performance.
+    """
+    import json
+    from cmoslab.confirmed_draw import prepare
+    try:
+        return json.dumps(prepare(netlist,model_types,ports),ensure_ascii=False,indent=2)
+    except (ValueError,TypeError,KeyError) as ex:
+        return f"Netlist preparation rejected: {ex}"
+
+
+@mcp.tool()
+def cmos_confirmed_netlist_draw(netlist: str, model_types: dict, ports: dict,
+                                expected_source_sha256: str,
+                                output_name: str = "confirmed_schematic") -> str:
+    """Automatically draw the exact confirmed flat SPICE netlist.
+    Returns logical circuit geometry and an editable native Xschem .sch using
+    standard device symbols; if Xschem is installed it runs independent
+    SPICE readback with exact D/G/S/B, model, param and port comparison.
+    No manual stage partition or hand-written drawing spec. Does not create
+    a Virtuoso OA cell or PDK mapping, simulate, or run DRC/LVS/PEX.
+    If any readback is FAILED, do not treat the output as accepted.
+    """
+    import json
+    import re
+    from cmoslab.confirmed_draw import build
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}",output_name):
+        return "Invalid output_name"
+    dst=Path(os.environ["CMOSLAB_OUT"]).resolve()/"confirmed_drawings"/output_name
+    try:
+        return json.dumps(build(netlist,model_types,ports,expected_source_sha256,dst),
+                          ensure_ascii=False,indent=2)
+    except (ValueError,TypeError,KeyError,OSError) as ex:
+        return f"Confirmed netlist drawing rejected: {ex}"
+
+
+@mcp.tool()
+def cmos_spicein_stage_guest(output_name: str, expected_source_sha256: str) -> str:
+    """Stage ONLY the confirmed SPICE In import files to an already-running
+    configured VMware guest (ordinary user, fresh directory). Does not run
+    SpiceIn, create OA, guess PDK mapping or click the GUI. Use actual native
+    File > Import > SPICE form with verified device mappings, fresh target,
+    then read back and compare before accepting. No original cell edits.
+    """
+    import json
+    import re
+    from cmoslab.confirmed_draw import prepare
+    from cmoslab.spicein_handoff import stage_guest
+    from cmoslab.vmware import Vmware, VmError
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}",output_name):
+        return "Invalid output_name"
+    base=Path(os.environ["CMOSLAB_OUT"]).resolve()/"confirmed_drawings"
+    dst=base/output_name
+    try:
+        if dst.is_symlink() or not dst.resolve().is_relative_to(base.resolve()):
+            raise ValueError("Unsafe drawing path")
+        f=dst/"confirmed_source.json"
+        if f.is_symlink():raise ValueError("Unsafe source file")
+        data=json.loads(f.read_text(encoding="utf-8"))
+        frozen=prepare(**data["source"])
+        if frozen!=data or frozen["source_sha256"]!=expected_source_sha256:
+            raise ValueError("Confirmed source digest mismatch")
+        return json.dumps(stage_guest(Vmware(),frozen,dst/"confirmed.spi",dst/"mapping_request.json"),
+                          ensure_ascii=False,indent=2)
+    except (ValueError,TypeError,KeyError,OSError,VmError) as ex:
+        return f"SpiceIn staging rejected: {ex}"
+
+
+@mcp.tool()
 def cmos_native_schematic_dry_run(source: dict, stages: list[dict], target: dict,
                                   expected_source_sha256: str,
                                   output_name: str = "native_dry_run") -> str:
