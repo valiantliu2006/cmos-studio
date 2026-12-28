@@ -532,6 +532,81 @@ def cmos_spicein_stage_guest(output_name: str, expected_source_sha256: str) -> s
 
 
 @mcp.tool()
+def cmos_hierarchy_prepare(netlist: str, model_types: dict, ports: dict, top: str,
+                           port_directions: dict, unresolved_symbols: list[str] | None = None) -> str:
+    """Freeze a complete explicitly selected .SUBCKT hierarchy internally.
+    Exact child pin order and scoped PARAMS defaults/overrides are checked.
+    Give explicit I/O/B directions for each reachable cell; do not ask the
+    user for layout JSON. Unsupported syntax or unbound values are rejected.
+    Explicit unresolved symbols permit reference-only drawings, never native import.
+    """
+    import json
+    from cmoslab.hierarchical_draw import prepare
+    try:return json.dumps(prepare(netlist,model_types,ports,top,port_directions,unresolved_symbols or []),ensure_ascii=False,indent=2)
+    except (ValueError,TypeError,KeyError) as ex:return f"Hierarchy preparation rejected: {ex}"
+
+
+@mcp.tool()
+def cmos_hierarchy_draw(netlist: str, model_types: dict, ports: dict, top: str,
+                        port_directions: dict, expected_source_sha256: str,
+                        output_name: str = "confirmed_hierarchy", unresolved_symbols: list[str] | None = None) -> str:
+    """Draw a frozen hierarchy, with original selected hierarchy for native
+    SpiceIn and separate editable expanded Xschem preview + true netlist readback.
+    Scope and path map are explicit. No original cell changes or performance claim.
+    """
+    import json,re
+    from cmoslab.hierarchical_draw import build
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}",output_name):return "Invalid output_name"
+    dst=Path(os.environ["CMOSLAB_OUT"]).resolve()/"confirmed_hierarchies"/output_name
+    try:return json.dumps(build(netlist,model_types,ports,top,port_directions,expected_source_sha256,dst,unresolved_symbols or []),ensure_ascii=False,indent=2)
+    except (ValueError,TypeError,KeyError,OSError) as ex:return f"Hierarchy drawing rejected: {ex}"
+
+
+def _load_confirmed_hierarchy(output_name,expected_source_sha256):
+    import json,re
+    from cmoslab.hierarchical_draw import prepare
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}",output_name):raise ValueError("Invalid output_name")
+    base=Path(os.environ["CMOSLAB_OUT"]).resolve()/"confirmed_hierarchies";dst=base/output_name
+    if dst.is_symlink() or not dst.resolve().is_relative_to(base.resolve()):raise ValueError("Unsafe hierarchy path")
+    f=dst/"confirmed_hierarchy.json"
+    if f.is_symlink():raise ValueError("Unsafe confirmed source file")
+    data=json.loads(f.read_text(encoding="utf-8"));frozen=prepare(**data["source"])
+    if frozen!=data or frozen["source_sha256"]!=expected_source_sha256:raise ValueError("Confirmed hierarchy digest mismatch")
+    return dst,frozen
+
+
+@mcp.tool()
+def cmos_hierarchy_spicein_stage_guest(output_name: str, expected_source_sha256: str) -> str:
+    """Copy the exact frozen hierarchical deck + mapping manifest to a fresh
+    guest directory only. Reject unresolved symbolic reference or changed files.
+    Native GUI import requires actual mapping and a new disposable library;
+    do not import the separate flattened view or overwrite original cells.
+    """
+    import json
+    from cmoslab.hierarchical_draw import stage_guest
+    from cmoslab.vmware import Vmware,VmError
+    try:
+        dst,frozen=_load_confirmed_hierarchy(output_name,expected_source_sha256)
+        return json.dumps(stage_guest(Vmware(),frozen,dst/"selected_hierarchy.sp",dst/"mapping_request.json"),ensure_ascii=False,indent=2)
+    except (ValueError,TypeError,KeyError,OSError,VmError) as ex:return f"Hierarchy staging rejected: {ex}"
+
+
+@mcp.tool()
+def cmos_hierarchy_compare_spice(output_name: str, expected_source_sha256: str, readback: str) -> str:
+    """Compare actual caller-supplied exported hierarchical SPICE text with
+    the originally confirmed graph. Requires exported PININFO for every cell,
+    exact port order, all child bindings and primitive pins/values. This alone
+    is not proof the text came from Virtuoso or that schCheck ran.
+    """
+    import json
+    from cmoslab.hierarchical_draw import compare_native_spice
+    try:
+        _,frozen=_load_confirmed_hierarchy(output_name,expected_source_sha256)
+        return json.dumps(compare_native_spice(frozen,readback),ensure_ascii=False,indent=2)
+    except (ValueError,TypeError,KeyError,OSError) as ex:return f"Hierarchy readback rejected: {ex}"
+
+
+@mcp.tool()
 def cmos_native_schematic_dry_run(source: dict, stages: list[dict], target: dict,
                                   expected_source_sha256: str,
                                   output_name: str = "native_dry_run") -> str:

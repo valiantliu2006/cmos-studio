@@ -63,6 +63,10 @@ def stage_guest(vm,frozen,source_path,mapping_path):
     # Callers pass generated local paths only; recheck exact frozen bytes.
     report,text=handoff(frozen)
     if not text:raise ValueError(report["reason"])
+    return stage_exact_files(vm,report,text,source_path,mapping_path)
+
+def stage_exact_files(vm,report,text,source_path,mapping_path):
+    """Transfer only generated frozen import files and read back bytes."""
     src=Path(source_path);mp=Path(mapping_path)
     if src.is_symlink() or mp.is_symlink() or src.read_text(encoding="utf-8")!=text or json.loads(mp.read_text(encoding="utf-8"))!=report:
         raise ValueError("SpiceIn files differ from frozen netlist")

@@ -27,3 +27,7 @@
 
 ## 从设计要求直接到可编辑原理图（网表先行）
 不要求用户填写 stage 或几何 JSON。内部形成能够解释、可分析的完整候选电路网表，必要时先使用 cmos_analyze / cmos_optimize 验证指标；冻结最终候选：`cmos_netlist_drawing_prepare`，检查其返回的精确设备和端子，再把相同 netlist/model_types/ports 与返回 digest 交给 `cmos_confirmed_netlist_draw`。输出标准 Xschem 可编辑 .sch 和只读图，真实 Xschem 在 PATH 时自动电气读回，比对失败不得接受。网表未验证性能时如实指出；不要要求用户手动分组或复制自己的中间 JSON。若目标为实际 Virtuoso，**优先原生 File → Import → SPICE (SpiceIn)**，使用生成的 confirmed.spi 和 mapping_request.json；`cmos_spicein_stage_guest` 只复制到已运行 VM。用 GUI observe 验证实际表单及本机 PDK/CDF mapping，导入全新工作库，检查日志/原生 schCheck/网表读回；不覆盖原始 cell。实机不可用时仅交付导入资料并标明 NOT_RUN。
+
+## 多层次原始网表（R11）
+
+给定设计要求后由助手内部确定候选网表，不让用户手填布局。若使用多个 `.SUBCKT` 及 `X` 调用，优先 `cmos_hierarchy_prepare` → `cmos_hierarchy_draw`，保留层次/端口顺序/作用域和显式标量 PARAMS 默认值及覆盖值；绘图接口所需的模型类别和端口方向从真实已知定义取得，不猜 PDK。`unresolved_symbols` 只适合明确的未定参考，不可导入成实际电路。Xschem 展开预览有独立实际电气回读及完整来源映射，不是原生层次导入网表；图面若回退 generic，仍需按规范重排。Virtuoso 优先原生 SpiceIn：`cmos_hierarchy_spicein_stage_guest` 只复制经哈希核对的原层次网表及映射表；在真实 GUI 中仅导入全新独立库，所有子单元和器件绑定须查实，不覆盖原电路。导入后查日志/实际 schCheck，导出含每个 cell 的 PININFO 的严格 SPICE，用 `cmos_hierarchy_compare_spice` 逐端口、实例、参数比较。比较成功不等于已经实际观察过 native 日志或 PDK 验证。其他方言先明确转换和校验，不能忽略内容。
