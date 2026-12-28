@@ -84,7 +84,7 @@ def devices(circ):
     return result, warnings
 
 
-def placement(ds, cols):
+def placement(ds, cols, *, parallel_aware=False):
     """Prefer matched PMOS/NMOS drain columns; preserve source/drain semantics.
 
     This is a heuristic, not topology inference. Unmatched devices are
@@ -96,7 +96,20 @@ def placement(ds, cols):
                    key=lambda d: (d.kind in ("I", "V"), d.name))
     pairs = []
     for d in p:
-        match = next((m for m in n if m.ports["d"] == d.ports["d"]), None)
+        # Parallel transmission devices share both channel endpoints; an
+        # inverter shares drain and gate. Prefer these actual relations over
+        # a bare shared drain (e.g. two TGs on the same latch node).
+        def rank(m):
+            a,b=d.ports,m.ports
+            same_channel=({a["d"],a["s"]}=={b["d"],b["s"]} and a["d"]!=a["s"])
+            same_dr=a["d"]==b["d"]
+            return (0 if same_channel and same_dr else 1 if same_channel else
+                    2 if same_dr and a["g"]==b["g"] else 3 if same_dr else 4,m.name)
+        if parallel_aware:
+            candidates=[m for m in n if rank(m)[0]<4]
+            match=min(candidates,key=rank) if candidates else None
+        else:
+            match=next((m for m in n if m.ports["d"]==d.ports["d"]),None)
         pairs.append((d, match))
         if match:
             n.remove(match)

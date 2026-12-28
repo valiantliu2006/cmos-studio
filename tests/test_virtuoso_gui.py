@@ -218,7 +218,15 @@ class BackendTests(unittest.TestCase):
         root=Path(__file__).resolve().parents[1]
         market=json.loads((root/"marketplace.json").read_text())
         entry=market["plugins"][0]
-        plugin=json.loads((root/entry["source"] / ".zcode-plugin/plugin.json").read_text())
+        source=entry["source"]
+        if isinstance(source,dict):
+            # Public online catalog points at this GitHub repo's root; the
+            # fresh checkout of that root is the plugin source under test.
+            self.assertEqual(source,{"source":"github","repo":"valiantliu2006/cmos-studio","ref":"main"})
+            plugin_root=root
+        else:
+            plugin_root=root/source
+        plugin=json.loads((plugin_root / ".zcode-plugin/plugin.json").read_text())
         self.assertEqual(entry["name"],plugin["name"])
         self.assertEqual(entry["version"],plugin["version"])
         mcp=json.loads((root/plugin["mcpServers"]).read_text())["mcpServers"]["cmos-studio"]

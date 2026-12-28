@@ -137,3 +137,9 @@ MCP 调用的离线验证；并未实际运行 ZCode 宿主。GUI 输入现在�
 ## 0.7.2：全新安装修复
 
 锁定已验证的 MCP v1 SDK，防止全新安装自动选中不兼容的 v2；原理图预览和已有电路逻辑保持 0.7.1。
+
+## 0.7.3：并联传输门预览、在线市场更新
+- 正确识别互补并联传输门的实际 D/S 连接，根据实际共同端点匹配 PMOS/NMOS；小型锁存器增加真实布线候选。原理图只读。
+- 市场根清单使用显式 GitHub 插件源（main），既可通过 GitHub 市场注册，也可直接通过 JSON URL 注册，不依赖本机目录缓存来解析相对路径。打包离线市场仍使用本地相对路径。
+- 推荐先在 ZCode 市场源面板刷新 **cmos-studio-market**。原市场若是本地 ZIP 目录，GitHub 推送不会改变该目录。可使用仓库简写 `valiantliu2006/cmos-studio`，或备用原始清单 URL `https://raw.githubusercontent.com/valiantliu2006/cmos-studio/main/marketplace.json`，保留同名市场。不要为刷新而卸载插件或删除数据；更新在新会话中生效。参见 [ZCode 官方插件文档](https://zcode.z.ai/cn/docs/plugin)。
+- 真实本地 ZCode 仍需验证市场刷新；原生编辑器鼠标新控制流程尚在独立实验分支。
