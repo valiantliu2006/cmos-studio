@@ -47,10 +47,26 @@ class ReleasePreview(unittest.TestCase):
                             self.assertIn("cmos_native_schematic_dry_run",tools)
                             self.assertIn("cmos_gui_observe",tools)
                             self.assertNotIn("cmos_auto_physical_preview",tools)
+                            self.assertNotIn("cmos_cursor_wire_step",tools)
+                            self.assertIn("cmos_status",tools)
+                            status=await session.call_tool("cmos_status",{})
+                            self.assertFalse(status.isError)
+                            self.assertTrue(status.content[0].text.strip())
+                            self.assertIn("mcp==1.29.0",(plugin/"requirements.txt").read_text())
                             spec=json.loads((plugin/"viewer/fixtures/exp1_common_source.json").read_text())
                             result=await session.call_tool("cmos_layout_plan",{"spec":spec,"output_name":"package"})
                             self.assertFalse(result.isError)
                             payload=json.loads(result.content[0].text)
                             self.assertEqual(payload["verification"]["source_terminal_map"],"EXACT")
                             self.assertTrue(Path(payload["review"]).exists())
+                            self.assertIn("wired_rail_ports",payload["metrics"])
+                            # The pre-existing marketplace fixture has a different
+                            # stage partition. Verify the compact reference template
+                            # through the same actual packaged stdio entrypoint.
+                            from stage_fixtures import amp
+                            compact=await session.call_tool("cmos_layout_plan",{"spec":amp("cs"),"output_name":"compact"})
+                            self.assertFalse(compact.isError)
+                            result2=json.loads(compact.content[0].text)
+                            self.assertEqual(result2["verification"]["source_terminal_map"],"EXACT")
+                            self.assertEqual(result2["metrics"]["wired_rail_ports"],2)
         asyncio.run(run())

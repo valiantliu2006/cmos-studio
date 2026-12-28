@@ -23,8 +23,14 @@ os.environ.setdefault("CMOSLAB_OUT", os.path.join(os.environ.get("ZCODE_PROJECT_
 try:
     from mcp.server.fastmcp import FastMCP  # noqa: E402
 except ImportError as _ex:                                        # 缺依赖时把话说明白，别让宿主只看到“连接已关闭”
-    sys.stderr.write(f"cmos-studio 启动失败：这个 Python 里没有 MCP SDK（{_ex}）。在这个解释器里执行：\n"
-                     f"  \"{sys.executable}\" -m pip install \"mcp>=1.2\"\n")
+    from importlib.metadata import PackageNotFoundError, version
+    try:
+        installed = version("mcp")
+    except PackageNotFoundError:
+        installed = "未安装"
+    sys.stderr.write(f"cmos-studio 启动失败：需要 MCP Python SDK v1 FastMCP，当前 mcp={installed}（{_ex}）。\n"
+                     f"新安装使用已验证的 mcp==1.29.0。若其他插件使用 v2，请为 CMOS Studio 配置独立 Python 环境，不要降级共享环境。\n"
+                     f"在专用解释器执行：\n  \"{sys.executable}\" -m pip install \"mcp==1.29.0\"\n")
     sys.exit(1)
 
 from cmoslab import api  # noqa: E402

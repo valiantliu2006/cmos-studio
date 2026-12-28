@@ -86,7 +86,7 @@ python -m cmoslab.api analyze examples/two_stage_miller.sp
 
 ## 实时调参工作台（0.4.0）
 
-市场名称 **cmos-studio-market**，插件 **CMOS Studio**。完整市场包解压后，选择包含 marketplace.json 的目录添加为个人市场，安装最新版本；无需另外安装 Virtuoso 子插件。安装 Python 依赖：`python -m pip install numpy scipy mcp`。在插件配置填写同一个 Python。
+市场名称 **cmos-studio-market**，插件 **CMOS Studio**。完整市场包解压后，选择包含 marketplace.json 的目录添加为个人市场，安装最新版本；无需另外安装 Virtuoso 子插件。安装 Python 依赖：`python -m pip install numpy scipy "mcp==1.29.0"`。在插件配置填写同一个 Python。
 
 聊天发出“自动调参并实时显示工作台，尾电流固定 100 µA，相位裕度 60–85°”，或使用 `/tune`。助手调用 `cmos_tune_start` 并打开 URL。实际求解器每个安全迭代阶段产生事件，工作台每秒更新独立指标轴、参数当前值与最优值、阶段和成本。可直接编辑目标类型、数值、区间、权重、参数范围及固定值。聊天中的修改通过同一版本化接口生效。运行中修改会在安全边界停止旧版本并从新起始值重跑；状态返回当前版本的独立结果路径。工作台和 Virtuoso 预览可在统一显示窗口切换。详见 `cmos_help(topic="tuning")`。
 
@@ -129,3 +129,11 @@ MCP 调用的离线验证；并未实际运行 ZCode 宿主。GUI 输入现在�
 
 - 拓扑识别后的放大器、运放与分频电路预览摆位；实线电源端口、网络标签、画布与连线质量审计。详见 [R7 说明](docs/PRESENTATION_R7.md)。
 - 只读预览更新，未合入实验鼠标绘线控制器或物理版图路由器；不声称实际 Virtuoso/OA 写入或 PDK 验收。
+
+### MCP 安装兼容性
+
+新版 MCP SDK v2 已改动 FastMCP 接口，本插件当前兼容 v1，新的安装固定已验证的 `mcp==1.29.0`。推荐用独立的 Python 虚拟环境，执行 `python -m pip install -r requirements.txt`，并把该解释器配置为插件的 `python_path`。已有可正常启动的 v1 环境无需更换；不要改动其他插件依赖的环境。若出现 MCP connection closed，先用 `python -c "from importlib.metadata import version; from mcp.server.fastmcp import FastMCP; print(version('mcp'))"` 核对实际配置解释器。参见 [MCP SDK v2 迁移说明](https://py.sdk.modelcontextprotocol.io/v2/migration/#fastmcp-renamed-to-mcpserver)。
+
+## 0.7.2：全新安装修复
+
+锁定已验证的 MCP v1 SDK，防止全新安装自动选中不兼容的 v2；原理图预览和已有电路逻辑保持 0.7.1。
