@@ -79,6 +79,15 @@ def stage_plan(spec, prior=None):
             produced[str(net)].add(sid)
     if set(owner) != device_names:
         raise ValueError(f"unassigned devices: {sorted(device_names-set(owner))}")
+    # Reject stage declarations that contradict the actual device pin netlist.
+    nets_by_stage = defaultdict(set)
+    for d in devices:
+        nets_by_stage[owner[d["name"]]].update(d["pins"].values())
+    for block in blocks:
+        sid = str(block["id"])
+        for n in list(block.get("inputs", [])) + list(block.get("outputs", [])):
+            if n not in nets_by_stage[sid]:
+                raise ValueError(f"stage {sid} declares disconnected port {n}")
     graph = {s: set() for s in stage_ids}
     for net, sources in produced.items():
         if len(sources) > 1:
