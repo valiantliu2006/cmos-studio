@@ -363,11 +363,14 @@ def cmos_layout_plan(spec: dict, output_name: str = "layout_preview") -> str:
 
     spec: {"devices":[{"name":"M1","kind":"nmos","pins":{"d":"out","g":"in","s":"0","b":"0"}}],
            "ports":{"inputs":["in"],"outputs":["out"],"power":["vdd"],"ground":["0"]}}
-    Returns SVG and JSON paths. Does NOT execute Virtuoso, DRC, LVS or PEX.
+    Pass explicit stages [{id,devices,inputs,outputs}] for validated orthogonal geometry, per-device height optimization, and same-engine before/after review.html. Without stages returns an abstract all-label diagram. Does NOT generate physical layout or execute Virtuoso, DRC, LVS or PEX.
     """
     import json
     import re
-    from cmoslab.layout_planner import export
+    if "stages" in spec:
+        from cmoslab.stage_render import export
+    else:
+        from cmoslab.layout_planner import export
     if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", output_name):
         return "Invalid output_name: use only letters, digits, _ or - (max 64)"
     base = Path(os.environ["CMOSLAB_OUT"]).resolve() / "layout_plans" / output_name

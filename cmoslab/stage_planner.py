@@ -90,6 +90,8 @@ def stage_plan(spec, prior=None):
                 raise ValueError(f"stage {sid} declares disconnected port {n}")
     graph = {s: set() for s in stage_ids}
     for net, sources in produced.items():
+        if _classify(net, ports) in ("power", "ground"):
+            continue
         if len(sources) > 1:
             raise ValueError(f"ambiguous multiple stage drivers for {net}: {sorted(sources)}")
         for source in sources:

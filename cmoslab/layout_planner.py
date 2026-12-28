@@ -18,9 +18,9 @@ GRID = 20
 
 
 def _norm(value):
-    if not isinstance(value, str) or not value.strip():
+    if not isinstance(value, str) or not value.strip() or value != value.strip():
         raise ValueError("Every pin must reference a nonempty net string")
-    return "0" if value.strip().lower() in GROUND else value.strip()
+    return value  # Rail classification is not electrical aliasing.
 
 
 def validate(spec):
@@ -52,14 +52,18 @@ def validate(spec):
 
 
 def _classify(net, ports):
-    if net in ports["power"] or net.lower() in POWER:
+    if net in ports["power"]:
         return "power"
-    if net in ports["ground"] or net == "0":
+    if net in ports["ground"]:
         return "ground"
     if net in ports["inputs"]:
         return "inputs"
     if net in ports["outputs"]:
         return "outputs"
+    if net.lower() in POWER:
+        return "power"
+    if net.lower() in GROUND:
+        return "ground"
     return "internal"
 
 

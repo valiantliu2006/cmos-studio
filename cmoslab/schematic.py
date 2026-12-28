@@ -311,7 +311,7 @@ def _components(points, edges):
     return islands
 
 
-def route(drawing, named):
+def route(drawing, named, *, max_distance=35, max_cost=45):
     """Greedily connect nearby islands, leaving exact labels on all islands.
 
     Occupancy is reserved only after a successful route. The attempt budget
@@ -335,7 +335,7 @@ def route(drawing, named):
                 for j in range(i + 1, len(islands)):
                     bb = islands[j]
                     dist, a, b = min((abs(a[0]-b[0])+abs(a[1]-b[1]), a, b) for a in aa for b in bb)
-                    if dist <= 35:
+                    if dist <= max_distance:
                         candidates.append((dist, i, j, a, b))
             success = False
             for _, i, j, a, b in sorted(candidates):
@@ -345,10 +345,10 @@ def route(drawing, named):
                 aa, bb = islands[i], islands[j]
                 other = set().union(*(v for k, v in enumerate(islands) if k != j))
                 # Do not run through another island unless actually joining it.
-                path = _search(a, bb, blocked | (other - {a}), drawing.w, drawing.h, 45)
+                path = _search(a, bb, blocked | (other - {a}), drawing.w, drawing.h, max_cost)
                 if path is None:
                     path = _search(b, aa, blocked | (set().union(*(v for k, v in enumerate(islands) if k != i)) - {b}),
-                                   drawing.w, drawing.h, 45)
+                                   drawing.w, drawing.h, max_cost)
                 if path is None:
                     continue
                 edges.update(tuple(sorted((u, v))) for u, v in zip(path, path[1:]))
