@@ -10,7 +10,7 @@
         "ref": "main"
       },
       "description": "从需求选型、确认网表并生成原理图。支持课程批处理、调参回填、分频波形测量与 Virtuoso 工作台。",
-      "version": "0.7.9",
+      "version": "0.7.10",
       "category": "engineering",
       "tags": [
         "cmos",

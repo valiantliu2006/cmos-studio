@@ -40,7 +40,7 @@ def quantity(text, unit):
 
 
 def requirements(request, family="auto", supply_v=None, load_ohm=None, load_f=None,
-                 goals=None, frequency_hz=None):
+                 goals=None, frequency_hz=None, model_card="smic018_typ", miller_sizing="standard"):
     if not isinstance(request,str) or not request.strip():
         raise ValueError("需要设计要求")
     request=request.strip()
@@ -52,6 +52,12 @@ def requirements(request, family="auto", supply_v=None, load_ohm=None, load_f=No
         family=next((f for f,r in RULES if re.search(r,request,re.I)),"")
     if family not in (*TITLES,"amplifier"):
         raise ValueError("没有合适的内置电路，助手应根据要求内部拟定候选电路并走 custom 复核")
+    if model_card not in ("smic018_typ","smic018_tt"):
+        raise ValueError("model_card 必须是内置 smic018_typ 或已归档 smic018_tt")
+    if model_card != "smic018_typ" and family not in (*ANALOG,"amplifier"):
+        raise ValueError("仅模拟候选可选择一级工艺卡")
+    if miller_sizing not in ("standard","extended") or (miller_sizing!="standard" and family!="miller"):
+        raise ValueError("miller_sizing=extended 仅适用于新建 Miller 运放")
     if family=="miller" and re.search("单级|一级运放|三级|折叠|全差分|轨到轨|rail.to.rail",request,re.I):
         raise ValueError("该要求不属于内置单端两级 Miller 拓扑")
     if family in ("div2","dff") and re.search("上升沿|positive.edge|rising.edge",request,re.I):
@@ -125,7 +131,7 @@ def requirements(request, family="auto", supply_v=None, load_ohm=None, load_f=No
         inferred=({"gain_db":54,"pm_deg":45} if family=="miller" else
                   {"ac_gain_db":-3 if family=="sf" else 16.01})
     return dict(request=request,family=family,supply_v=vdd,load_ohm=rl,load_f=cl,
-                frequency_hz=freq,goals=OP._parse_goals(inferred))
+                frequency_hz=freq,model_card=model_card,miller_sizing=miller_sizing,goals=OP._parse_goals(inferred))
 
 
 def template(family, req):
@@ -162,21 +168,42 @@ def template(family, req):
                "C2 "+("vs" if family=="sf" else "vd")+" out 1u",f"RL out 0 {req['load_ohm']:.15g}"]
     elif family=="miller":
         inputs=["vinp","vinn","vb"]
-        win=var("win",124e-6,8e-6,160e-6,"m")
-        wm=var("wm",64e-6,15e-6,250e-6,"m")
-        wo=var("wo",200e-6,50e-6,700e-6,"m")
-        sink=var("wsink",160e-6,40e-6,500e-6,"m")
-        mos("1","vb vb 0 0","NMOS","40u","1u")
-        mos("2","tail vb 0 0","NMOS","80u","1u")
-        mos("3","n1 vinn tail 0","NMOS",win,"360n")
-        mos("4","n2 vinp tail 0","NMOS",win,"360n")
-        mos("5","n1 n1 vdd vdd","PMOS",wm,"360n")
-        mos("6","n2 n1 vdd vdd","PMOS",wm,"360n")
-        mos("7","out n2 vdd vdd","PMOS",wo,"360n")
-        mos("8","out vb 0 0","NMOS",sink,"1u")
-        core+=["RZ n2 nm "+var("rz",230,10,1000,"ohm"),
-               "CC nm out "+var("cc",1.5e-12,.25e-12,6e-12,"F")]
-        bench.append("IBIAS vdd vb "+var("ib",315e-6,300e-6,400e-6,"A"))
+        if req.get("miller_sizing")=="extended":
+            # New screening seed from measured first-order search. Equivalent
+            # electrical widths only; finger decomposition requires actual CDF.
+            # The bias mirror and output sink lengths are independently movable
+            # to control headroom and first-order output conductance.
+            win=var("win",12.1e-6,10e-6,350e-6,"m")
+            wm=var("wm",4.85e-6,4e-6,250e-6,"m")
+            wo=var("wo",229e-6,20e-6,700e-6,"m")
+            sink=var("wsink",556e-6,10e-6,650e-6,"m")
+            wref=var("wref",151.5e-6,20e-6,350e-6,"m")
+            wtail=var("wtail",150e-6,10e-6,250e-6,"m")
+            lb=var("lb",460e-9,180e-9,1e-6,"m")
+            ls=var("ls",240e-9,180e-9,1e-6,"m")
+            ldiff="180n"
+            rz=var("rz",224,10,1000,"ohm")
+            cc=var("cc",.275e-12,.1e-12,4e-12,"F")
+            ib=var("ib",356e-6,300e-6,400e-6,"A")
+        else:
+            win=var("win",124e-6,8e-6,160e-6,"m")
+            wm=var("wm",64e-6,15e-6,250e-6,"m")
+            wo=var("wo",200e-6,50e-6,700e-6,"m")
+            sink=var("wsink",160e-6,40e-6,500e-6,"m")
+            wref,wtail,lb,ls,ldiff="40u","80u","1u","1u","360n"
+            rz=var("rz",230,10,1000,"ohm")
+            cc=var("cc",1.5e-12,.25e-12,6e-12,"F")
+            ib=var("ib",315e-6,300e-6,400e-6,"A")
+        mos("1","vb vb 0 0","NMOS",wref,lb)
+        mos("2","tail vb 0 0","NMOS",wtail,lb)
+        mos("3","n1 vinn tail 0","NMOS",win,ldiff)
+        mos("4","n2 vinp tail 0","NMOS",win,ldiff)
+        mos("5","n1 n1 vdd vdd","PMOS",wm,ldiff)
+        mos("6","n2 n1 vdd vdd","PMOS",wm,ldiff)
+        mos("7","out n2 vdd vdd","PMOS",wo,ldiff)
+        mos("8","out vb 0 0","NMOS",sink,ls)
+        core+=["RZ n2 nm "+rz,"CC nm out "+cc]
+        bench.append("IBIAS vdd vb "+ib)
     elif family=="inv":
         inv("0","vin","out","2u","1u")
     elif family=="tg":
@@ -221,7 +248,7 @@ def template(family, req):
     def deck(values):
         p=[f".param {n}={values.get(n,start):.17g} tune min={lo:.17g} max={hi:.17g} unit={unit}"
            for n,(start,lo,hi,unit) in params.items()]
-        return "\n".join(["* CMOS Studio / "+family+" / first-order design",".process smic018_typ",
+        return "\n".join(["* CMOS Studio / "+family+" / first-order design",".process "+req.get("model_card","smic018_typ"),
                           *p,"* DUT",*core,"* FIXTURE",*bench,".in "+" ".join(srcs),
                           ".out "+" ".join(outputs),".end",""])
     return deck,ports,core

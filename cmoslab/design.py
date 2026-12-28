@@ -5,6 +5,7 @@ import json
 import math
 from pathlib import Path
 import re
+import subprocess
 import tempfile
 from html import escape
 
@@ -38,17 +39,20 @@ def _custom(candidate):
             ".out "+" ".join(ports["outputs"]),".end",""]),ports,core
 
 
-def score(result,goals):
+def score(result,goals,*,require_follower=False):
     measured={}
     for k,g in goals.items():
         value=MT.metric_in(result.metrics,k) if result.ok else None
+        if require_follower and k in ("icmr_lo_v","icmr_hi_v") and result.swing.get("icmr_mode")!="unity_follower":
+            value=None
         ok,gap=MT.goal_residual(k,value,g["op"],MT.goal_target(g))
         measured[k]=dict(value=value,met=bool(ok),gap=gap)
     failed=[d["name"] for d in result.devices if d["region"]!="saturation" or d["sat_margin_mv"]<0]
     reason=OP.infeasible_reason(result,{d["name"].lower():d["id"] for d in result.devices})
     return dict(metrics=measured,converged=bool(result.ok),outside_saturation=failed,
                 operating_point_ok=bool(result.ok and result.devices and not failed and not reason),
-                reason=reason, margin_min_mv=result.metrics.get("margin_min_mv"),
+                reason=reason, icmr={k:v for k,v in result.swing.items() if k.startswith("icmr_")},
+                margin_min_mv=result.metrics.get("margin_min_mv"),
                 power_uw=result.metrics.get("power_uw"))
 
 
@@ -58,10 +62,59 @@ def rank(check):
             sum(t["gap"]**2 for t in rows),check["power_uw"] if check["power_uw"] is not None else math.inf)
 
 
+def _proposal_rank(point,goals):
+    """Rank only actual measured scan/accepted LM points for the shortlist."""
+    rows=[MT.goal_residual(k,point["metrics"].get(k),g["op"],MT.goal_target(g))
+          for k,g in goals.items()]
+    return (not point.get("feasible",False),sum(not ok for ok,_ in rows),
+            sum(gap**2 for _,gap in rows),point.get("F",math.inf))
+
+
+def _select_serialized(deck,family,proc,ports,core,goals,opt,events,secondary=None):
+    """Keep the baseline; re-read a bounded shortlist, not a proxy score.
+
+    The optimizer's weighted residual is useful for search, but not equivalent
+    to fulfilling the most hard requirements. Fast scan estimates only nominate
+    candidates; all shortlisted exact decks receive the same full analysis.
+    """
+    initial=[("initial",{}),("optimizer_final",opt.all_values)]
+    seen=set()
+    candidates=initial+[(stage,point["values"]) for stage,point in
+        sorted(events,key=lambda p:_proposal_rank(p[1],goals))]
+    verified=[]
+    for label,values in candidates:
+        candidate_text=deck(values)
+        if candidate_text in seen:continue
+        seen.add(candidate_text)
+        if len(verified)>=10:break
+        nl=N.parse(candidate_text,family)
+        checked_core(nl,proc,ports,core)
+        result=MT.analyze(nl,{},proc)
+        check=score(result,goals,require_follower=family=="miller")
+        if secondary is not None and rank(check)[:2]==(False,0):
+            try:
+                check["secondary_screen"]=score(MT.analyze(nl,{},secondary),goals,require_follower=True)
+            except (KeyError,ValueError,ArithmeticError,OSError) as exc:
+                check["secondary_error"]=str(exc)[:300]
+        verified.append((label,values,check))
+    def compare(item):
+        primary=rank(item[2])
+        cross=item[2].get("secondary_screen")
+        # Primary requirements take precedence; when several points satisfy
+        # all of them, avoid picking a cross-card failure simply to save power.
+        return (*primary[:3],*(rank(cross)[:3] if cross else (True,len(goals),math.inf)),primary[3])
+    winner=min(verified,key=compare)
+    return winner, [dict(source=label,values=values,check=check)
+                    for label,values,check in verified]
+
+
 def _candidate(req,family,search,n_scan,candidate,values=None):
     deck,ports,core=_custom(candidate) if family=="custom" else template(family,req)
     nl=N.parse(deck({}),family)
-    proc=nl.resolve_process()
+    try:
+        proc=nl.resolve_process()
+    except KeyError as exc:
+        raise ValueError("缺少明确选择的模型卡；未自动回退： "+str(exc)) from exc
     if values is not None:
         if (family not in ANALOG or search!="off" or not isinstance(values,dict)
                 or set(values)!=set(nl.variables)):
@@ -75,25 +128,53 @@ def _candidate(req,family,search,n_scan,candidate,values=None):
     baseline=history=None
     if family in ANALOG:
         goals=req["goals"]
+        secondary=None
+        secondary_error=""
+        other=None
+        if family=="miller" and req.get("miller_sizing")=="extended":
+            from .process import load
+            other="smic018_tt" if req.get("model_card")=="smic018_typ" else "smic018_typ"
+            try:secondary=load(other)
+            except (KeyError,ValueError,OSError) as exc:secondary_error=str(exc)[:300]
         before=MT.analyze(nl,{},proc)
-        baseline=score(before,goals)
+        baseline=score(before,goals,require_follower=family=="miller")
         choice=values or {}
         if search!="off":
+            events=[]
+            def on_event(stage,point):
+                if stage in ("scan","lm") and point.get("ok") and point.get("feasible"):
+                    events.append((stage,point))
             opt=OP.optimize(nl,goals=goals,process=proc,search=search,n_scan=n_scan,
-                            n_seeds=2,max_iter=7,time_budget=18)
-            after=score(opt.result,goals)
-            if rank(after)<=rank(baseline):
-                choice=opt.all_values
+                            n_seeds=2,max_iter=7,time_budget=18,on_event=on_event)
+            (label,choice,_),verified=_select_serialized(deck,family,proc,ports,core,goals,opt,events,secondary=secondary)
             history=dict(search=search,selected="optimized" if choice else "initial",
+                         selected_source=label,verified_candidates=verified,
                          scan=opt.scan_stats,trace=opt.trace)
         # Re-evaluate the *serialized* deck. An optimizer point never certifies a file.
         nl=N.parse(deck(choice),family)
         spec=checked_core(nl,proc,ports,core)
         result=MT.analyze(nl,{},proc)
-        check=score(result,goals)
+        check=score(result,goals,require_follower=family=="miller")
         if not result.ok:raise ValueError("DC solution failed, no design released")
         check["scope"]="first_order_model"
+        check["model_card"]={"name":proc.name,"source":proc.source,"title":proc.title}
+        check["sizing_profile"]=req.get("miller_sizing","standard") if family=="miller" else "standard"
+        check["weak_inversion_sensitive_devices"]=[d["name"] for d in result.devices if 0<d["vov"]<.1]
         check["status"]="MODEL_TARGETS_MET" if rank(check)[:2]==(False,0) else "CANDIDATE_UNMET"
+        if other is not None:
+            # Evaluate exactly the chosen electrical deck, not a separately
+            # re-tuned candidate. Model disagreement must remain visible.
+            if secondary is not None:
+                try:
+                    comparison=score(MT.analyze(nl,{},secondary),goals,require_follower=True)
+                    check["model_crosscheck"]=dict(scope="same_deck_first_order_only",
+                        model_card={"name":secondary.name,"source":secondary.source,"title":secondary.title},
+                        status="MODEL_TARGETS_MET" if rank(comparison)[:2]==(False,0) else "CANDIDATE_UNMET",
+                        check=comparison)
+                except (KeyError,ValueError,ArithmeticError,OSError) as exc:
+                    secondary_error=str(exc)[:300]
+            if "model_crosscheck" not in check:
+                check["model_crosscheck"]=dict(status="NOT_RUN",model_card={"name":other},reason=secondary_error)
         check["devices"]=[{k:d[k] for k in ("name","region","id","sat_margin_mv")} for d in result.devices]
     elif family in DIGITAL:
         partition(spec,family)
@@ -159,6 +240,17 @@ def _page(req,d,svg,sheets):
                          "待测" if current.get("value") is None else "达到" if current["met"] else "未达到"]))
     data=[]
     note="仅核验表列指标。若还有其他约束，请交由助手用结构化目标补充。"
+    if c.get("model_card"):
+        note+=" 模型："+c["model_card"]["name"]+"（"+c["model_card"]["source"]+"；不是本次 PDK/Spectre 仿真）。"
+    if c.get("sizing_profile")=="extended":
+        note+=" 扩展尺寸仅用于新候选；W 为等效总电宽，真实指宽、指数量、长度设计规则和原作业尺寸参考需在 PDK 核对。"
+    if c.get("model_crosscheck"):
+        cross=c["model_crosscheck"]
+        note+=" 同一尺寸跨模型复核："+cross["model_card"]["name"]+" "+cross["status"]+"。"
+        unmet=[k for k,v in cross.get("check",{}).get("metrics",{}).items() if not v["met"]]
+        if unmet:note+=" 未达标："+", ".join(unmet)+"。"
+    if c.get("weak_inversion_sensitive_devices"):
+        note+=" 小于 0.1 V 的低过驱动器件（模型敏感）："+", ".join(c["weak_inversion_sensitive_devices"])+"。"
     if d["family"] in DIGITAL:
         note="新建参考设计，器件尺寸为模板初值。仅通过理想开关逻辑检查，未验证瞬态、功耗和工艺。"
     if d["family"]=="custom":
@@ -167,6 +259,9 @@ def _page(req,d,svg,sheets):
         note+=" 当前为通用排布，请复核图面。"
     if d["verification"]["xschem_netlist"]=="NOT_RUN":
         note+=" 当前环境尚未执行 Xschem 回读。"
+    if d["verification"].get("native_presentation"):
+        note+=" 原生简洁展示副本："+d["verification"]["native_presentation"]+"；只显示动态实例名，精确尺寸见器件属性和参数表。原 .sch 保留。"
+
     if d.get("hierarchy"):
         hs=d["hierarchy"]["status"]
         if hs=="EXACT_NATIVE_XSCHEM_HIERARCHY":note+=" 已自动派生并逐器件、网络、参数核验可编辑 Xschem 层次工程；见 derived_hierarchy，真实 Virtuoso 仍未验收。"
@@ -227,10 +322,10 @@ for(const button of document.querySelectorAll('[data-sheet]'))button.onclick=()=
 
 
 def design(request, *, family="auto", supply_v=None, load_ohm=None, load_f=None,
-           goals=None, frequency_hz=None, search="de", n_scan=24, candidate=None, output=None, values=None):
+           goals=None, frequency_hz=None, search="de", n_scan=24, candidate=None, output=None, values=None, model_card="smic018_typ",miller_sizing="standard"):
     if search not in ("de","lhs","off") or type(n_scan) is not int or not 10<=n_scan<=512:
         raise ValueError("Expected search=de/lhs/off and n_scan=10..512")
-    req=requirements(request,family,supply_v,load_ohm,load_f,goals,frequency_hz)
+    req=requirements(request,family,supply_v,load_ohm,load_f,goals,frequency_hz,model_card,miller_sizing)
     if candidate is not None and req["family"]!="custom":
         raise ValueError("指定候选网表需要选择 custom，避免被模板覆盖")
     if values is not None:
@@ -286,6 +381,20 @@ def design(request, *, family="auto", supply_v=None, load_ohm=None, load_f=None,
     d["verification"]=dict(**exported["verification"],source_terminals=len(result["source_terminals"]),
                            source_sha256=exported["source_sha256"],template=result["presentation_template"])
     hierarchy_files={}
+    if d["family"]=="miller" and d["verification"]["template"]=="conventional_miller_differential":
+        from .xschem_backend import miller_presentation
+        try:
+            presentation=miller_presentation(frozen["stage_spec"],exported["files"]["xschem"],path/"presentation")
+            d["verification"]["native_presentation"]=presentation["verification"]["xschem_netlist"]
+            if presentation["verification"]["xschem_netlist"]!="FAILED":
+                hierarchy_files["presentation.sch"]=str(path/"presentation"/"schematic.sch")
+            hierarchy_files["presentation.json"]=str(path/"presentation"/"presentation.json")
+            for name in ("schematic.spice","xschem_netlist.log"):
+                if (path/"presentation"/name).is_file():
+                    hierarchy_files["presentation_"+name]=str(path/"presentation"/name)
+        except (ValueError,ArithmeticError,OSError,RuntimeError,subprocess.SubprocessError) as exc:
+            d["verification"]["native_presentation"]="FAILED"
+            d["verification"]["native_presentation_reason"]=str(exc)[:300]
     if d["family"] in ("dff","div2"):
         from .derive_hierarchy import export_design_hierarchy
         try:

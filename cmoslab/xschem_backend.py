@@ -236,3 +236,53 @@ def verify_directory(spec,destination,*,executable=None,rcfile=None,environment=
         return {"xschem_netlist":"FAILED","reason":str(exc),"readback":str(rb),"log":str(log)}
     return {**check,"readback":str(rb),"log":str(log),
             "qualification":"Exact SPICE electrical readback only, not ERC, performance, PDK or Virtuoso."}
+
+
+def miller_presentation(spec, original, destination):
+    """Optional name-only native presentation copy for the conventional
+    eight-transistor Miller geometry. Keep the exact editable source intact.
+
+    Xschem 3.4.4 supports hide_texts and dynamic @name floaters. Avoid
+    static rounded parameter annotations or executable Tcl in the schematic.
+    Full W/L and passive values remain in each instance's properties.
+    """
+    import hashlib
+    from .confirmed_draw import atom
+    source=Path(original).read_bytes()
+    text=source.decode("utf-8")
+    dst=Path(destination)
+    expected={d["name"]:d["kind"] for d in spec["devices"]}
+    if len(expected)!=10 or Counter(expected.values())!=Counter({"nmos":5,"pmos":3,"r":1,"c":1}):
+        raise ValueError("Compact Miller presentation requires eight MOS and two passive devices")
+    seen=set();lines=[];labels=[]
+    pattern=re.compile(r"^(C \{devices/(nmos4|pmos4|res|capa)\.sym\} (-?\d+) (-?\d+) (\d+) (\d+) \{name=([^ ]+).*?)\}$")
+    for line in text.splitlines():
+        match=pattern.fullmatch(line)
+        if match:
+            name=atom(match[7],"presentation instance")
+            if name not in expected or name in seen or SYMBOLS[expected[name]][0]!=match[2] or "hide_texts=" in line:
+                raise ValueError("Unexpected presentation source instance")
+            if int(match[5]) or len(name)>12:
+                raise ValueError("Compact presentation supports this vertical short-ID template only")
+            seen.add(name)
+            x,y=int(match[3]),int(match[4])
+            line=match[1]+" hide_texts=true}"
+            labels.append(f"T {{@name}} {x+30} {y-23} 0 0 0.23 0.23 {{floater={name}}}")
+        lines.append(line)
+    if seen!=set(expected):
+        raise ValueError("Presentation device inventory mismatch")
+    dst.mkdir(parents=True,exist_ok=False)
+    sch=dst/"schematic.sch"
+    sch.write_text("\n".join(lines+labels)+"\n",encoding="utf-8")
+    verified=verify_directory(spec,dst)
+    # Path-based receipts are local; the two SHA-256 digests identify the
+    # immutable copy and original. No visuals are asserted electrically safe
+    # merely because the netlist comparison passed.
+    if Path(original).read_bytes()!=source:
+        raise ValueError("Original editable schematic changed")
+    info={"scope":"native_name_only_presentation_copy","source_sha256":hashlib.sha256(source).hexdigest(),
+          "presentation_sha256":hashlib.sha256(sch.read_bytes()).hexdigest(),
+          "dynamic_instance_labels":sorted(seen),"verification":verified,
+          "note":"Exact device properties preserved; name labels only. Original is the editable source. No Cadence signoff."}
+    (dst/"presentation.json").write_text(json.dumps(info,ensure_ascii=False,indent=2),encoding="utf-8")
+    return info

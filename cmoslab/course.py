@@ -9,7 +9,7 @@ from pathlib import Path
 
 from . import api, __version__
 from .design import design
-from .synthesis import TITLES
+from .synthesis import TITLES, ANALOG
 
 GROUPS = {
     "exp1": ("cs", "cg", "sf", "cascode"),
@@ -64,10 +64,20 @@ def _review(root, state):
             number = "待测" if entry["value"] is None else format(entry["value"],".6g")
             metrics.append(f'<li>{escape(key)}　{number}　{"达标" if entry["met"] else "待改进或待测"}</li>')
         hierarchy=job.get("hierarchy")
+        model=job["check"].get("model_card")
+        card_note="<p>一级模型："+escape(model["name"])+" · "+escape(model["source"])+"（非本次 PDK 仿真）</p>" if model else ""
+        if job["check"].get("sizing_profile")=="extended":
+            card_note+="<p>扩展等效总电宽候选；真实指宽、指数量、长度及低过驱动模型误差均须 PDK 复核。</p>"
+        cross=job["check"].get("model_crosscheck")
+        if cross:
+            misses=[k for k,v in cross.get("check",{}).get("metrics",{}).items() if not v["met"]]
+            card_note+=("<p>同一网表跨卡复核："+escape(cross["model_card"]["name"])+" · "+escape(cross["status"])+
+                " · "+escape(", ".join(misses))+"</p>")
+
         hierarchy_note="<p>层次工程审查："+escape(hierarchy["status"])+"；真实 Virtuoso 待验收。</p>" if hierarchy else ""
         panels.append(f'<details open><summary>{title}　{status}</summary><p>{escape(job["request"])}</p>'
                       f'<img alt="{label}" src="data:image/svg+xml;base64,{val}"><ul>{"".join(metrics)}</ul>'
-                      f'{hierarchy_note}<p>工作目录内详情　{escape(job["files"]["index.html"])}</p></details>')
+                      f'{card_note}{hierarchy_note}<p>工作目录内详情　{escape(job["files"]["index.html"])}</p></details>')
     page = """<!doctype html><html lang="zh-CN"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>课程电路预审</title>
 <style>body{font:15px/1.6 system-ui,sans-serif;color:#17334b;background:#f4f7fa;margin:24px auto;max-width:1060px;padding:0 16px}
@@ -78,18 +88,22 @@ img{width:100%;max-height:620px;object-fit:contain}p{overflow-wrap:anywhere}</st
     (root/"review.html").write_text(page+"".join(panels)+"</html>", encoding="utf-8")
 
 
-def course(experiment="all", search="de", n_scan=24):
+def course(experiment="all", search="de", n_scan=24, model_card="smic018_typ", miller_sizing="extended"):
     if experiment not in ("all", *GROUPS):
         raise ValueError("experiment must be all, exp1, exp2 or exp3")
     if search not in ("de", "lhs", "off") or type(n_scan) is not int or not 10<=n_scan<=512:
         raise ValueError("Expected search=de/lhs/off and n_scan=10..512")
+    if model_card not in ("smic018_typ","smic018_tt"):
+        raise ValueError("model_card must be smic018_typ or smic018_tt")
+    if miller_sizing not in ("standard","extended"):
+        raise ValueError("miller_sizing must be standard or extended")
     groups = list(GROUPS) if experiment=="all" else [experiment]
     parent = Path(api.out_dir())/"course"
     parent.mkdir(parents=True,exist_ok=True)
     root = Path(tempfile.mkdtemp(prefix=experiment+"_",dir=parent)).resolve()
     jobs = [dict(group=g,family=f,status="PENDING") for g in groups for f in GROUPS[g]]
     state = dict(version=__version__,scope="NEW_CANDIDATES_ONLY",experiment=experiment,
-                 search=search,n_scan=n_scan,cases=jobs,course_complete=False,
+                 search=search,n_scan=n_scan,model_card=model_card,miller_sizing=miller_sizing,cases=jobs,course_complete=False,
                  evidence={g:{k:"NOT_RUN" for k in EVIDENCE[g]} for g in groups})
     _save(root,state)
     for job in jobs:
@@ -97,7 +111,9 @@ def course(experiment="all", search="de", n_scan=24):
         args = example(g,f)
         job["request"]=args["request"]
         try:
-            result=design(**args,family=f,output=root/g,search=search,n_scan=n_scan)
+            result=design(**args,family=f,output=root/g,search=search,n_scan=n_scan,
+                          model_card=model_card if f in ANALOG else "smic018_typ",
+                          miller_sizing=miller_sizing if f=="miller" else "standard")
             job.update(status=result["check"]["status"],check=result["check"],
                        verification=result["verification"],requirements=result["requirements"],
                        parameters=result["parameters"],hierarchy=result.get("hierarchy"),

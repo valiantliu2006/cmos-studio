@@ -279,7 +279,8 @@ def design_action(display,action,data):
     try:
         result=design(req["request"],family=active["family"],supply_v=req["supply_v"],
                       load_ohm=req["load_ohm"],load_f=req["load_f"],search="off",
-                      goals=cfg["goals"],values=values)
+                      goals=cfg["goals"],values=values,model_card=req.get("model_card","smic018_typ"),
+                      miller_sizing=req.get("miller_sizing","standard"))
         with _LOCK,w.cv:
             if _WINDOW is not display or _DESIGN is not active or _tuning() is not w or w.closed or w.running or w.revision!=snap["revision"]:
                 raise ValueError("版本冲突，未切换报告")

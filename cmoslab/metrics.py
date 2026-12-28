@@ -424,23 +424,43 @@ def output_swing(circ, process, d, node, step_v=0.01, span_v=3.0, margin=0.0):
 
 
 def input_cm_range(circ, process, d, in_sources, step_v=0.01, span_v=2.0, margin=0.0):
-    """两个输入一起移动（共模），找出原本导通的管子都不截止、不退出饱和的范围。"""
+    """Certify the contiguous, all-on/all-saturated interval around a valid bias.
+
+    A unity follower varies its actual free input; otherwise both voltage
+    sources shift together. A pre-existing triode/cutoff device must never be
+    silently omitted from the common-mode performance interval.
+    """
     if len(in_sources) < 2 or d.sys is None:
         return {}
+    mode = "equal_input_shift"
     if len(in_sources)==2 and getattr(d,"follower",None) is not None:
         free = [n for n in in_sources if n.lower() not in d.overrides]
         if len(free)==1:
             d = d.follower
             circ, in_sources = d.circ, free
+            mode = "unity_follower"
+    base = {s.lower(): float(d.overrides.get(s.lower(), circ.elem(s).dc)) for s in in_sources}
+    nominal = sum(base.values()) / len(base)
+    res = {"icmr_mode": mode, "icmr_nominal_v": nominal, "icmr_step_v": step_v,
+           "icmr_lo_v": None, "icmr_hi_v": None}
+    # Preserve output_swing's deliberately different "previously on" scope,
+    # but an amplifier's ICMR requires every intended device at the anchor.
+    bad = next((o for o in d.ops if o.region != "saturation" or o.id <= 1e-9
+                or o.sat_margin < margin), None)
+    if not d.ops or bad is not None or _off_rail(circ, d.x, d.sys):
+        why = ("标称工作点不满足："+bad.name+" "+bad.region if bad is not None
+               else "标称工作点没有有效的全部饱和器件或节点超轨")
+        res.update(icmr_lo_v_why=why, icmr_hi_v_why=why, icmr_valid=False)
+        return res
     keep = _keep_set(d.ops)
     sys_ = DC.DCSystem(circ, process, cmfb=False)
     nb = circ.n + len(sys_.branch)
-    base = {s.lower(): float(circ.elem(s).dc) for s in in_sources}
-    res = {}
+    res["icmr_valid"] = True
     for direction, key in ((1.0, "icmr_hi_v"), (-1.0, "icmr_lo_v")):
         x = np.zeros(sys_.N)
-        x[:nb] = d.x[:nb]                          # 节点电压与支路电流；共模反馈 drive 已固化在 d.overrides
-        last_good, why, k = None, "", 0
+        x[:nb] = d.x[:nb]
+        # The anchor itself is a verified point, even if the first step fails.
+        last_good, why, k = 0.0, "", 0
         while k * step_v < span_v:
             k += 1
             dv = direction * k * step_v
@@ -457,15 +477,15 @@ def input_cm_range(circ, process, d, in_sources, step_v=0.01, span_v=2.0, margin
             why = _lost(DC.operating_points(sys_, xn), keep, margin)
             if not why:
                 vmax = max([abs(e.dc) for e in circ.elems if e.kind == "V"] + [0.0])
-                vcm = base[in_sources[0].lower()] + dv
+                vcm = nominal + dv
                 if vcm > vmax + 1e-9 or vcm < -1e-9:
                     why = "输入共模超出电源范围"
                     break
             if why:
                 break
             x, last_good = xn, dv
-        res[key] = None if last_good is None else base[in_sources[0].lower()] + last_good
-        res[key + "_why"] = why
+        res[key] = nominal + last_good
+        res[key + "_why"] = why or "达到扫描边界"
     return res
 
 

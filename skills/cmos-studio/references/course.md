@@ -12,7 +12,7 @@
 ## 2　生成、调参和原生复核
 
 - 优先核对已有真实网表。新设计可用 `cmos_design` 单独重跑。原有平坦电路走 cmos_netlist_drawing_prepare 与 cmos_confirmed_netlist_draw，层次电路用 cmos_hierarchy_prepare 与 cmos_hierarchy_draw。内部明确模型、端口和参数，冻结后同一摘要绘图。检查每个实例及 D/G/S/B、体端、端口方向和子电路映射。未决尺寸不得作为实测电路导入。generic 需再审图面。对于已确认的层次来源，若现场安装 Xschem，`cmos_hierarchy_draw` 还会生成可编辑逐 cell `.sch/.sym` 与实际层次 SPICE 回读；`EXACT_REAL_XSCHEM_HIERARCHY` 仅为独立电气一致性证据，不能替代实际 Virtuoso/PDK。保留同目录所有子图/符号，缺 Xschem 则继续原生 Cadence 流程，不擅自安装软件。
-- 模拟候选读 design.sp 和清单内 requirements.goals。用 cmos_describe、cmos_analyze 建立基线，用 cmos_sensitivity 找出主要影响项。调用 cmos_tune_start(path=实际设计网表路径,goals=核准的目标,search="de",n_scan=60,time_budget=120)。轮询 cmos_tune_control(action="status") 至完成。先锁定已规定的电源、负载和参数。用同一 revision 的 latest.values 和 config.goals，传原 family、原要求、供电负载及 search="off" 给 cmos_design 复算并重绘。已有工程只向副本回填，重新导出后再比对。不要将模板回填替换原工程。工作点失败时先修复偏置，再调增益和带宽。保留每轮的失败记录及最佳可行方案。连续三轮无实质改善就记录差距和限制，继续其他任务，不降低指标。
+- 模拟候选读 design.sp 和清单内 requirements.goals。用 cmos_describe、cmos_analyze 建立基线，用 cmos_sensitivity 找出主要影响项。调用 cmos_tune_start(path=实际设计网表路径,goals=核准的目标,search="de",n_scan=60,time_budget=120)。轮询 cmos_tune_control(action="status") 至完成。先锁定已规定的电源、负载和参数。用同一 revision 的 latest.values 和 config.goals，传原 family、原要求、供电负载、requirements.model_card、requirements.miller_sizing 及 search="off" 给 cmos_design 复算并重绘。已有工程只向副本回填，重新导出后再比对。不要将模板回填替换原工程。工作点失败时先修复偏置，再调增益和带宽。保留每轮的失败记录及最佳可行方案。连续三轮无实质改善就记录差距和限制，继续其他任务，不降低指标。
 - 若可访问真实环境，在工作库核实 PDK 的模型、器件、指宽和总宽、端子、单位与全局地映射，再用原生工具导入或绘制、检查并保存。SpiceIn 暂存只复制文件；导入后检查日志、schCheck、原生导出和端口回读。层次回读可用 cmos_hierarchy_compare_spice。GUI 操作前 cmos_gui_control、cmos_gui_observe，按最新 frame_id 一步一次输入并复核，禁止盲点或在原库保存。
 - 使用实际 ADE、OCEAN、Spectre 和课程认可的工艺流程完成测试。cmos_spectre(models="smic") 仅用于其支持的电路和已配置模型，先核对导出的激励、反馈和负载是否符合该测试。阶跃测试不能替代要求的正弦瞬态。真实模型不可用时，保留可执行测试台和明确缺项，继续其他电路。绝不将工具成功退出、图片、历史数字或模型估计当作本轮实机验收。
 
@@ -31,3 +31,8 @@
 ### 新建 DFF / 二分频器的自动层次设计（R13）
 
 新建候选仍用 `cmos_design` 或 `/course all`。若 `hierarchy.proof.comparison=EXACT_ORIGINAL_FLAT_GRAPH`，自动派生的 INV/TG/CLKBUF/DFF 层次保持原确认平坦候选的实际器件、尺寸、模型、端子及网的双向一一映射，无需手写网表、排布或再次提交图形 JSON。`hierarchy` 中原生 Xschem 读回 EXACT 不是实际 Virtuoso 或真实性能；未找到 Xschem 为 NOT_RUN。真实 Virtuoso 新工作库若从本轮新候选开始：将设计结果 `files['design.json']` 的父目录传给 `cmos_design_hierarchy_stage_guest`，`expected_flat_sha256` 和 `expected_hierarchy_source_sha256` 分别取 `hierarchy.proof.flat_source_sha256`、`hierarchy.proof.hierarchy_source_sha256`，实际导入及原生回读同前；回读比较用 `cmos_design_hierarchy_compare_spice` 并携带同一双摘要与实际文本。若派生或回读失败，保留原平坦候选并说明缺项，勿冒充已通过。已有真实成功工程依然优先恢复原层次/原网表，不用新模板覆盖。
+
+
+0.7.10: 模拟课程预筛可显式调用 cmos_course(experiment="exp2",model_card="smic018_tt")，默认仍为典型量级 smic018_typ。记录工艺卡与实际模型结果；不能替代本机 Spectre。
+
+课程新建 EXP2 默认 miller_sizing="extended"，可显式选 standard 保留旧模板。两者不替换原有实验电路。看同一尺寸跨卡结果 model_crosscheck；任何分歧与低过驱动模型敏感性均须实际 PDK 下重新调参、检查全部 MOS 工作区，并按课程原指标量测，不能把模型筛选结果写成实验实测。

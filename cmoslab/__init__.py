@@ -12,4 +12,4 @@ studio                             会话状态（MCP 服务器用它）
 """
 from __future__ import annotations
 
-__version__ = "0.7.9"
+__version__ = "0.7.10"

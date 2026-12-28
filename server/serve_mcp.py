@@ -214,12 +214,13 @@ def _display_handoff(view):
 
 
 @mcp.tool()
-def cmos_course(experiment: str = "all", search: str = "de", n_scan: int = 24) -> str:
+def cmos_course(experiment: str = "all", search: str = "de", n_scan: int = 24,
+                model_card: str = "smic018_typ", miller_sizing: str = "extended") -> str:
     """批量新建设计候选并输出图、网表、报告索引和验收清单。先看 cmos_help('course')。
-    experiment=all/exp1/exp2/exp3。search=de/lhs/off。保留已有项目，仅读写本地新目录。
+    experiment=all/exp1/exp2/exp3。search=de/lhs/off。模拟可选择 model_card=smic018_typ/smic018_tt；Miller 新候选默认 extended（可指定 standard 保持旧模板）。保留已有项目，仅读写本地新目录。
     不自动启动 Cadence。完成后仍须由助手核查原始工程并执行实际仿真和报告步骤。"""
     from cmoslab.course import course
-    result=course(experiment,search,n_scan)
+    result=course(experiment,search,n_scan,model_card,miller_sizing)
     DISPLAY.publish_report(Path(result["review"]).read_bytes())
     return _json.dumps(result,ensure_ascii=False)+_display_handoff("report")
 
@@ -237,14 +238,15 @@ def cmos_divider_measure(path: str, start_s: float, vdd_v: float = 1.8,
 def cmos_design(request: str, family: str = "auto", supply_v: float | None = None,
                 load_ohm: float | None = None, load_f: float | None = None,
                 frequency_hz: float | None = None, goals: dict | None = None,
-                search: str = "de", n_scan: int = 24, candidate: dict | None = None, values: dict | None = None) -> str:
+                search: str = "de", n_scan: int = 24, candidate: dict | None = None, values: dict | None = None,
+                model_card: str = "smic018_typ", miller_sizing: str = "standard") -> str:
     """仅凭设计要求选型、检查并冻结电路、生成图与报告。输入 request，无需用户提供网表和坐标。
-    先读 cmos_help('design')，支持模拟自动调参与数字开关逻辑检查。使用 SI 单位和结构化约束。
+    先读 cmos_help('design')，支持模拟自动调参与数字开关逻辑检查。使用 SI 单位和结构化约束。model_card 为典型量级 smic018_typ 或已有校准近似 smic018_tt，不等于真实 PDK 仿真。miller_sizing=extended 允许新运放额外调节尾管及电流镜尺寸，默认标准模板。
     非内置电路由助手拟定候选，custom 仅检查连通性。新建 DFF/二分频器在唯一拓扑识别及原平坦网表完全等价时自动派生层次工程。保留已有层次网表时使用 cmos_hierarchy_prepare。"""
     from cmoslab.design import design
     result=design(request,family=family,supply_v=supply_v,load_ohm=load_ohm,
                   load_f=load_f,frequency_hz=frequency_hz,goals=goals,search=search,
-                  n_scan=n_scan,candidate=candidate,values=values)
+                  n_scan=n_scan,candidate=candidate,values=values,model_card=model_card,miller_sizing=miller_sizing)
     DISPLAY.publish_design(result)
     return _json.dumps(result,ensure_ascii=False)+_display_handoff("report")
 

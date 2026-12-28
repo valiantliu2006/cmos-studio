@@ -63,6 +63,14 @@ class ReleasePreview(unittest.TestCase):
                             self.assertFalse(lab["course_complete"])
                             self.assertEqual(lab["cases"][0]["family"],"miller")
                             self.assertIn(lab["cases"][0]["status"],("MODEL_TARGETS_MET","CANDIDATE_UNMET"))
+                            details=json.loads(Path(lab["manifest"]).read_text())
+                            opamp=details["cases"][0]["check"]
+                            self.assertEqual(opamp["sizing_profile"],"extended")
+                            self.assertEqual(opamp["status"],"MODEL_TARGETS_MET")
+                            self.assertEqual(opamp["model_crosscheck"]["status"],"CANDIDATE_UNMET")
+                            self.assertEqual(opamp["model_crosscheck"]["model_card"]["name"],"smic018_tt")
+                            self.assertFalse(opamp["model_crosscheck"]["check"]["metrics"]["open_bw_hz"]["met"])
+
                             quick=await session.call_tool("cmos_design",{"request":"共源放大器，负载5kΩ，增益>16dB","search":"off"})
                             self.assertFalse(quick.isError,quick.content[0].text)
                             fresh=json.JSONDecoder().raw_decode(quick.content[0].text)[0]
