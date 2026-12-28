@@ -27,12 +27,16 @@ class StageTests(unittest.TestCase):
         self.assertEqual(a["net_lanes"],b["net_lanes"])
     def test_feedback(self):
         spec=chain(3)
+        spec["devices"].append({"name":"RF","kind":"r","pins":{"a":"n3","b":"n0"}})
+        spec["stages"][0]["devices"].append("RF")
         spec["stages"][0]["inputs"].append("n3")
         r=stage_plan(spec)
         self.assertEqual(len(r["columns"]),1)
         self.assertEqual(len(r["feedback_groups"][0]),3)
     def test_fanout(self):
         spec=chain(4)
+        spec["devices"].append({"name":"RFF","kind":"r","pins":{"a":"n1","b":"n4"}})
+        spec["stages"][3]["devices"].append("RFF")
         spec["stages"][3]["inputs"].append("n1")
         r=stage_plan(spec)
         self.assertIn("n1",r["net_lanes"])
