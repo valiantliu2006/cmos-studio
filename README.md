@@ -10,7 +10,7 @@ CMOS 电路智能设计与调参工具流（ZCode 插件）。在聊天里用自
 
 1. 在 ZCode 插件市场 → 添加 → 添加插件市场，选择本地克隆的仓库目录（根目录含 `marketplace.json`），或在版本合并发布后填写 `valiantliu2006/cmos-studio`。
 2. 核对源码和权限，在个人市场 `cmos-studio-market` 中安装 CMOS Studio。
-3. 核对 MCP 实际使用的 Python（需 numpy、scipy、mcp；0.7.0 支持配置解释器；旧宿主可生成兼容包，详见使用手册）。在工作区原有 `config/cadence.local.json` 保留 VMware 普通用户连接配置。
+3. 核对 MCP 实际使用的 Python（需 numpy、scipy、mcp；0.7.x 支持配置解释器；旧宿主可生成兼容包，详见使用手册）。在工作区原有 `config/cadence.local.json` 保留 VMware 普通用户连接配置。
 4. 新建任务试用；更新源码后刷新市场源并更新插件，或按 ZCode 支持的方式重新加载会话。已安装插件为源码拷贝，不能只修改仓库而不更新插件。
 
 如果某版本客户端不识别仓库根目录形式的插件源，运行 `python scripts/build_marketplace.py <新的市场目录>`，再添加该目录。生成标准 `marketplace.json + plugins/cmos-studio/` 结构，不会复制本地 config、结果目录或凭据。
@@ -48,7 +48,7 @@ tests/                      测试
 ## 配置
 
 - **虚拟机 / Cadence**：`<工作区>/config/cadence.local.json`（已被 .gitignore 忽略），字段：`vmrun`、`vmx`、`user`、`password`、`guest_dir`、`model_lib` 等；查找顺序：环境变量 `CMOSLAB_CONFIG` → `ZCODE_PLUGIN_DATA` → `<工作区>/config/` → 插件目录 `config/`。只用普通账号，只在 `guest_dir` 下读写，不自动关机。
-- **Python**：需核对当前 `.mcp.json` 的 `command` 路径（需要 numpy、scipy、mcp）。0.7.0 使用 `python_path`，但需要核对宿主实际展开；旧宿主可生成兼容包。详见中文使用手册。
+- **Python**：需核对当前 `.mcp.json` 的 `command` 路径（需要 numpy、scipy、mcp）。0.7.x 使用 `python_path`，但需要核对宿主实际展开；旧宿主可生成兼容包。详见中文使用手册。
 - **结果目录**：`<工作区>/out/cmoslab/`（可用环境变量 `CMOSLAB_OUT` 改）。
 
 ## 命令行（不走聊天时）
@@ -124,3 +124,8 @@ VMware 的 Python 环境。如宿主不能展开该变量，请在本机插件�
 MCP 调用的离线验证；并未实际运行 ZCode 宿主。GUI 输入现在要求90秒内、
 单次使用的观察帧；若画面或前台窗口改变（包括光标变化），先重新观察，
 不要让助手盲目重试。
+
+## 0.7.1：紧凑原理图预览
+
+- 拓扑识别后的放大器、运放与分频电路预览摆位；实线电源端口、网络标签、画布与连线质量审计。详见 [R7 说明](docs/PRESENTATION_R7.md)。
+- 只读预览更新，未合入实验鼠标绘线控制器或物理版图路由器；不声称实际 Virtuoso/OA 写入或 PDK 验收。

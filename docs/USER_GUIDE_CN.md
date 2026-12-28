@@ -1,6 +1,6 @@
 # CMOS Studio 使用手册
 
-**适用版本：0.7.0**　｜　**适用环境：Windows 本地 ZCode + VMware Workstation + Linux X11 + Cadence Virtuoso/Spectre**
+**适用版本：0.7.1**　｜　**适用环境：Windows 本地 ZCode + VMware Workstation + Linux X11 + Cadence Virtuoso/Spectre**
 
 CMOS Studio 是聊天驱动的模拟电路设计与调参插件。AI 通过 MCP 调用计算引擎及 VMware 通道，工作台负责显示真实截图、迭代过程、约束和分析报告。插件不包含 Cadence 软件、许可证或 PDK。首次配置完成后，日常使用通常只需开启虚拟机、登录桌面，然后在 ZCode 聊天中下达任务。
 
@@ -9,7 +9,7 @@ CMOS Studio 是聊天驱动的模拟电路设计与调参插件。AI 通过 MCP 
 如果此前已经能够使用 CMOS Studio 运行 Spectre，**先保留现有配置，不必重装 Python、VMware 或 PDK**。
 
 1. 在 VMware Workstation 中打开运行 Cadence 的虚拟机，使用配置里的普通 Linux 用户登录桌面，解除锁屏。建议先手动打开 Virtuoso，并打开一个测试电路。
-2. 在 ZCode 打开此前的本地工作区（须能读取原有的 `config/cadence.local.json`）。确认插件为 0.7.0，已启用官方「浏览器操作」/ Browser Use 及设置中的内置浏览器控制。更新插件或设置后，新开任务。
+2. 在 ZCode 打开此前的本地工作区（须能读取原有的 `config/cadence.local.json`）。确认插件为 0.7.1，已启用官方「浏览器操作」/ Browser Use 及设置中的内置浏览器控制。更新插件或设置后，新开任务。
 3. 在聊天中发送下列指令：
 
 > 使用 CMOS Studio，先调用 cmos_status 检查本机环境及 VMware Tools，再调用 cmos_gui_control(action="start") 启动 Virtuoso 实时显示。调用 cmos_gui_observe 获取真实画面。使用官方 Browser Use 打开 CMOS_DISPLAY_OPEN 返回的完整本地 URL，确认右侧工作台已显示 Virtuoso。先只观察，不修改电路。如果某一步失败，请说明是哪一步及错误信息，不要猜测或反复重试。
@@ -34,7 +34,7 @@ CMOS Studio 是聊天驱动的模拟电路设计与调参插件。AI 通过 MCP 
 - CMOS Studio 配置项「默认展开工作台」（`auto_expand`）开启。
 - 在本地 Windows 工作区打开新任务，避免旧会话仍使用旧 MCP 进程。必要时发送 `/reload`。
 
-**当前版本的 Python 路径要特别注意：** 0.7.0 默认使用配置的 `python_path`；原 0.6.1 使用固定本机 Anaconda 路径。核对 ZCode 的 MCP 服务器详情所用解释器可运行 numpy、scipy、mcp。若宿主不支持此变量，执行 `python scripts/build_marketplace.py NEW_DIRECTORY --python-path "ABSOLUTE_PYTHON_EXECUTABLE"` 得到新的兼容市场目录，使用原来可用的解释器。不要覆盖旧目录或新增第二个同名 MCP 服务器。
+**当前版本的 Python 路径要特别注意：** 0.7.x 默认使用配置的 `python_path`；原 0.6.1 使用固定本机 Anaconda 路径。核对 ZCode 的 MCP 服务器详情所用解释器可运行 numpy、scipy、mcp。若宿主不支持此变量，执行 `python scripts/build_marketplace.py NEW_DIRECTORY --python-path "ABSOLUTE_PYTHON_EXECUTABLE"` 得到新的兼容市场目录，使用原来可用的解释器。不要覆盖旧目录或新增第二个同名 MCP 服务器。
 
 在 Windows PowerShell 中检查本机 Python：
 
@@ -184,7 +184,7 @@ Spectre 的可选工艺字段（仅当你实际使用对应 PDK 时配置）：
 - `cmos_gui_input(frame_id=..., action=...)` 执行一个鼠标/键盘动作，之后返回新的截图。支持 move、click、double_click、drag、scroll、key、text。
 - 坐标必须根据当前原始 PNG 确定，不能直接复制示例坐标；按键示例 `Escape`、`Return`、`ctrl+s`。文本目前支持可打印 ASCII 字符，回车单独发送。
 - 看到错误弹窗、前台窗口改变、操作不确定或输入失败时，先重新观察，不要盲目重试。请不要在 AI 点击过程中同时手动切换同一台 VM 的前台窗口。
-- **0.7.0 仅允许90秒内、单次使用的观察帧。** 输入前重新捕获并核对旧帧摘要、前台窗口与显示几何；窗口/画面变化（包括光标闪烁）时须重新观察，不要盲目重试。离线守卫测试已通过，真实 X11 窗口竞态仍无法彻底排除。
+- **0.7.x 仅允许90秒内、单次使用的观察帧。** 输入前重新捕获并核对旧帧摘要、前台窗口与显示几何；窗口/画面变化（包括光标闪烁）时须重新观察，不要盲目重试。离线守卫测试已通过，真实 X11 窗口竞态仍无法彻底排除。
 
 浏览器中的 Virtuoso 截图是只读的，不能直接在截图上输入来控制 VM。用户本人需要操作时，在 VMware 窗口完成；AI 则通过 MCP 表达鼠标键盘输入。若有需要，可以在工作台切换显示尺寸而不影响 GUI 坐标计算。
 
@@ -211,7 +211,7 @@ CMOS_DISPLAY_OPEN: http://127.0.0.1:<随机端口>/s/<会话令牌>/#virtuoso
 2. 如果助手返回了 URL 却没有打开右栏：点击 ZCode 右上角侧栏按钮，添加「浏览器」标签，把真实 URL 粘贴到地址栏。这样可绕过自动展开问题继续使用。确保当前任务在前台。
 3. 如果手动打开也失败：在同一会话重新调用 `cmos_display(open)`，因为端口和令牌是针对当前 MCP 进程的；旧会话退出、重启或 /reload 后，旧 URL 可能失效。如果 ZCode 运行于 SSH/WSL/远程环境，localhost 所在机器可能不同，建议先在本机 Windows 工作区验证，当前版未承诺远程工作区可直接访问。
 4. 如果只显示首页或“等待 Virtuoso”：显示已连接，但 GUI 服务尚未启动，继续调用 `cmos_gui_control(action="start")` 和 `cmos_gui_observe()`。
-5. 如果找不到 cmos_display：确认 0.7.0 已安装、MCP 连接正常、新会话已加载该工具；如果 Browser Use 找不到，检查官方插件开关、内置浏览器控制及工具搜索设置。
+5. 如果找不到 cmos_display：确认 0.7.1 已安装、MCP 连接正常、新会话已加载该工具；如果 Browser Use 找不到，检查官方插件开关、内置浏览器控制及工具搜索设置。
 
 退出浏览器标签不等于结束优化或 VM。要关闭统一展示服务而保留任务，用 `cmos_display(action="close")`；再次打开用 `/workbench`。要停止 GUI 轮询，用 `cmos_gui_control(action="stop")`。要停止调参则用 `cmos_tune_control(action="stop")`。这些工具不会关闭虚拟机。
 
@@ -331,7 +331,7 @@ AI 先读取当前 revision，再调用 `cmos_tune_edit(revision=实际版本, g
 | 现象 | 首先检查 |
 | --- | --- |
 | 找不到新版本 | 市场源是否 GitHub；单独刷新个人市场；本地 ZIP 源不会随远程更新 |
-| MCP 工具缺失 / 连接关闭 | 0.7.0 实际 .mcp.json Python 路径、numpy/scipy/mcp、插件是否启用；新会话或 /reload |
+| MCP 工具缺失 / 连接关闭 | 0.7.x 实际 .mcp.json Python 路径、numpy/scipy/mcp、插件是否启用；新会话或 /reload |
 | VM 未配置 | 配置文件所在工作区与实际读取路径、JSON 语法、普通用户、密码是否已在本机配置 |
 | VM 未运行 / Tools 不可用 | vmrun list、checkToolsState、准确 .vmx 路径；手动开机并登录 |
 | X11_UNAVAILABLE | 登录 Xorg 桌面、解除锁屏，检查 DISPLAY/XAUTHORITY；不可使用 root 或放宽所有 X11 权限 |
@@ -355,4 +355,8 @@ AI 先读取当前 revision，再调用 `cmos_tune_edit(revision=实际版本, g
 
 ## 9. 版本边界与参考资料
 
-0.7.0 仅集成经过离线验证的逐级原理图预览与实验性只读 native manifest，不写 Virtuoso。确认新工具 `cmos_layout_plan` 能读取真实网表的显式 stages，并打开生成的 review.html；`cmos_native_schematic_dry_run` 只保存候选 manifest，不创建 cellview。旧 GUI 回归已在离线环境通过。实际 ZCode/VMware/Cadence 端到端连接和自动展开仍须本机验收，原工具的手动操作仍适用。详细新功能见 README 及 native 输入契约。
+0.7.x 仅集成经过离线验证的逐级原理图预览与实验性只读 native manifest，不写 Virtuoso。确认新工具 `cmos_layout_plan` 能读取真实网表的显式 stages，并打开生成的 review.html；`cmos_native_schematic_dry_run` 只保存候选 manifest，不创建 cellview。旧 GUI 回归已在离线环境通过。实际 ZCode/VMware/Cadence 端到端连接和自动展开仍须本机验收，原工具的手动操作仍适用。详细新功能见 README 及 native 输入契约。
+
+### 0.7.1 预览新增
+
+原 `cmos_layout_plan` 入口不变：自动评估紧凑拓扑候选；查看结果中的 wired_boundary_ports、wired_rail_ports、rail_ports、canvas_area_px2 和真实逻辑线长度，使用 review.html 对比原方案。原理图同名真实标签允许分组，实际 Virtuoso 连接、原生网表、仿真仍需实机核验。

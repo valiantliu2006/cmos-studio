@@ -1,7 +1,7 @@
 {
   "name": "cmos-studio",
   "displayName": "CMOS Studio",
-  "version": "0.7.0",
+  "version": "0.7.1",
   "description": "CMOS 电路智能设计与调参工具流：在聊天里用自然语言描述要求，助手读网表、做直流→小信号→交流/零极点/环路/噪声/阶跃的完整分析、扫描与灵敏度、粗扫描+迭代调参，并可导出到本机 VMware 里的 Cadence Spectre 复核、生成可视化面板。所有数字来自引擎求解器，不由模型编造。 支持聊天驱动 Virtuoso GUI 操作并在 ZCode 内置浏览器同步预览。 支持实时调参工作台，用户与 AI 共用目标范围、固定值及参数编辑。 新增逐级原理图几何预览，保留确切端口与网络；不写入 Virtuoso。",
   "description_i18n": {
     "en": "CMOS circuit design and tuning workbench: describe what you want in chat; the assistant reads the netlist, runs DC -> small-signal -> AC/pole-zero/loop/noise/step analysis, sweeps and sensitivities, coarse-scan + iterative optimization, and can export to Cadence Spectre in the local VMware VM for cross-checking and render a visual panel. Every number comes from the solver engine, never from the model. Supports chat-driven Virtuoso GUI operations with a live local preview in the ZCode browser. Live tuning dashboard with shared, editable constraints, targets, fixed parameters and actual solver trajectories. New stage-based schematic geometry preview retains exact terminal and net identities; no Virtuoso writes.",

@@ -96,20 +96,26 @@ class StageDrawing(Drawing):
         block = self.blocks[self.owner[d.name]]
         # A coupling capacitor draws left-to-right. Select orientation from
         # explicitly declared input net, not from guessed terminal names.
-        if (getattr(self,"compact",False) and d.kind=="C" and
-                all(_classify(n,self.ports) not in RAIL for n in d.ports.values())):
-            left_roles=[r for r,n in d.ports.items() if n in block.get("inputs",[])]
+        explicit=d.source.get("_presentation_horizontal")
+        if (getattr(self,"compact",False) and d.kind in ("C","R") and
+                (explicit in ("a","b") or (d.kind=="C" and
+                all(_classify(n,self.ports) not in RAIL for n in d.ports.values())))):
+            left_roles=[explicit] if explicit in ("a","b") else [r for r,n in d.ports.items() if n in block.get("inputs",[])]
             if len(left_roles)==1:
                 left=left_roles[0];right=next(r for r in d.ports if r!=left)
                 x,y=gx*STEP,gy*STEP
                 self.block(x-31,y-15,x+31,y+15)
-                self.symbols.append(f'<g data-device="{escape(d.name,quote=True)}" data-kind="C">')
+                self.symbols.append(f'<g data-device="{escape(d.name,quote=True)}" data-kind="{d.kind}">')
                 self.text(x,y-24,d.name,"middle")
                 self.pin(d,left,gx-4,gy,"left")
                 self.pin(d,right,gx+4,gy,"right")
-                self.line(x-40,y,x-4,y)
-                self.line(x+4,y,x+40,y)
-                for off in (-4,4): self.line(x+off,y-12,x+off,y+12)
+                if d.kind=="C":
+                    self.line(x-40,y,x-4,y)
+                    self.line(x+4,y,x+40,y)
+                    for off in (-4,4): self.line(x+off,y-12,x+off,y+12)
+                else:
+                    self.line(x-40,y,x-15,y);self.line(x+15,y,x+40,y)
+                    self.poly([(x-15,y-6),(x+15,y-6),(x+15,y+6),(x-15,y+6),(x-15,y-6)])
                 self.symbols.append("</g>")
                 return
         if d.kind != "subckt":
@@ -117,9 +123,15 @@ class StageDrawing(Drawing):
         x, y = gx * STEP, gy * STEP
         block = self.blocks[self.owner[d.name]]
         left=[]; right=[]; top=[]; bottom=[]
+        sides={}
+        if getattr(self,"presentation",False):
+            from .presentation_slots import port_sides
+            sides=port_sides(d.ports)
         for role,n in d.ports.items():
             cat=_classify(n,self.ports)
-            if cat=="power": top.append(role)
+            if role in sides:
+                {"left":left,"right":right,"top":top,"bottom":bottom}[sides[role]].append(role)
+            elif cat=="power": top.append(role)
             elif cat=="ground": bottom.append(role)
             elif n in block.get("inputs",[]): left.append(role)
             else: right.append(role)
@@ -188,7 +200,7 @@ def _intrastage_slots(devs, ports, columns):
     return result
 
 
-def _plan_slots(ds, ports, blocks, owner, graph, optimize):
+def _plan_slots(ds, ports, blocks, owner, graph, optimize, presentation=False):
     # SCCs remain feedback metadata; each member gets a separate x interval.
     rank = {sid: i for i, sid in enumerate(blocks)}
     order = [sid for group in graph["columns"] for sid in sorted(group, key=rank.get)]
@@ -199,10 +211,28 @@ def _plan_slots(ds, ports, blocks, owner, graph, optimize):
     # A conservative tile accommodates the longest net name and instance name.
     extent = max([45 if optimize else 80] + [label_extent(n) for d in ds for n in [d["name"], *d["pins"].values()]] + [label_extent(sid) for sid in blocks])
     maxpins = max(len(d["pins"]) for d in ds)
+    if presentation:
+        from .presentation_slots import choose
+        template=choose([d for group in by_stage.values() for d in group],ports,owner,extent,order)
+        if template:
+            name,template_slots,w,h=template
+            # Stage label start is based on actual device extents.
+            starts={sid:max(3,min(x for d,x,y in template_slots.values() if owner[d.name]==sid)-7) for sid in order}
+            signal=defaultdict(list)
+            for d,x,y in template_slots.values():
+                for n in set(d.ports.values()):
+                    if _classify(n,ports) not in RAIL:signal[n].append(y)
+            cost=sum(abs(a-b) for ys in signal.values() for i,a in enumerate(ys) for b in ys[i+1:])*2
+            return template_slots, order, starts, 18, 16, w, h, cost,cost,name
     dx = max(18, ceil((2*extent + 100)/STEP), 4*maxpins+4 if any(d["kind"]=="subckt" for d in ds) else 0)
     dy = max(16, 4*ceil(maxpins/2)+10) if optimize and not any(d["kind"]=="subckt" for d in ds) else max(22, 4*ceil(maxpins/2)+18)
     lx = ceil((extent+60)/STEP)
-    left = lx + 12
+    if presentation:
+        # Preserve worst-case label width and symbol envelopes; remove only
+        # redundant tile margins. Routing and visible label audits still gate.
+        dx=max(14,ceil((2*extent+75)/STEP),maxpins*3+6 if any(d["kind"]=="subckt" for d in ds) else 0)
+        dy=max(13,4*ceil(maxpins/2)+6) if not any(d["kind"]=="subckt" for d in ds) else max(17,4*ceil(maxpins/2)+12)
+    left = lx + (5 if presentation else 12)
     starts, rows, slots = {}, {}, {}
     for sid in order:
         starts[sid] = left
@@ -224,8 +254,8 @@ def _plan_slots(ds, ports, blocks, owner, graph, optimize):
         ww = (max(c for _,c,_ in items)+1)*dx
         rows[sid] = max(r for _,_,r in items)+1
         for dev, c, r in items:
-            slots[dev.name] = (dev, left+c*dx+lx, 20+r*dy)
-        left += ww + 6
+            slots[dev.name] = (dev, left+c*dx+(4 if presentation else lx), (16 if presentation else 20)+r*dy)
+        left += ww + (3 if presentation else 6)
     # Independent bounded y movement. Device envelopes are separated, so a
     # ±3 grid step move cannot overlap a neighboring tile; no X drift.
     base = {n: y for n, (_,_,y) in slots.items()}
@@ -244,12 +274,17 @@ def _plan_slots(ds, ports, blocks, owner, graph, optimize):
         for name in sorted(slots):
             dev,x,y=slots[name]
             # Keep upper/lower MOS order and row envelopes; strict improving tie.
-            ny=min(range(base[name]-3,base[name]+4),key=lambda t:(cost(name,t),abs(t-y),t))
+            ny=min(range(base[name]-(1 if presentation else 3),base[name]+(2 if presentation else 4)),key=lambda t:(cost(name,t),abs(t-y),t))
             slots[name]=(dev,x,ny)
     final_cost=sum(cost(n,y) for n,(_,_,y) in slots.items())
-    height=max(42, 23 + max(rows.values())*dy, 18+8*max(map(len,ports.values())))
-    width=max(left+lx+4, 20+max(len(ports["power"]),len(ports["ground"]))*dx)
-    return slots, order, starts, dx, dy, width, height, initial_cost,final_cost
+    if presentation:
+        height=max(34,max(y for _,_,y in slots.values())+12,18+8*max(map(len,ports.values())))
+        width=max(left+max(3,lx-3),20+max(len(ports["power"]),len(ports["ground"]))*dx,
+                  max(x for _,x,_ in slots.values())+lx+8)
+    else:
+        height=max(42, 23 + max(rows.values())*dy, 18+8*max(map(len,ports.values())))
+        width=max(left+lx+4, 20+max(len(ports["power"]),len(ports["ground"]))*dx)
+    return slots, order, starts, dx, dy, width, height, initial_cost,final_cost,"generic"
 
 
 def _local_named_routes(drawing, routed, named_nets, owner):
@@ -313,6 +348,115 @@ def _local_named_routes(drawing, routed, named_nets, owner):
     return routed
 
 
+def _connect_explicit_ports(drawing, routed, boundary, rail_nets):
+    """Connect the *real* port to its own net, never a decorative rail.
+
+    Route a horizontal supply tap first where it can reach a real terminal
+    without crossing keepouts. Any remaining island keeps its exact label.
+    All segments go through the existing independent grid validator.
+    """
+    pins=defaultdict(set)
+    for p in drawing.pins: pins[p.net].add(p.point)
+    allpoints=set().union(*pins.values())
+    def foreign(net):
+        return {p for n,es in routed.items() if n!=net for e in es for p in e}
+    def island(net,p):
+        return next(c for c in _components(pins[net],routed.get(net,set())) if p in c)
+    def line(a,b):
+        if a[0]!=b[0] and a[1]!=b[1]:raise ValueError("not orthogonal")
+        dx=(b[0]>a[0])-(b[0]<a[0]);dy=(b[1]>a[1])-(b[1]<a[1])
+        length=abs(b[0]-a[0])+abs(b[1]-a[1])
+        return [(a[0]+i*dx,a[1]+i*dy) for i in range(length+1)]
+    def join(n,start,goals,want_rail=False):
+        if not goals or start in goals:return False
+        occupied=drawing.blocked | allpoints | foreign(n)
+        same={p for e in routed.get(n,set()) for p in e}
+        # Do not wander through a different disconnected island of the same net.
+        blocked=(occupied | same)-{start}
+        path=None
+        # A real horizontal supply wire attached to the actual port, then a
+        # downward/upward tap. Try exact terminal or existing wire endpoints.
+        if want_rail:
+            for target in sorted(goals,key=lambda q:(abs(q[0]-start[0])+abs(q[1]-start[1]),q))[:24]:
+                bend=(target[0],start[1])
+                candidate=line(start,bend)+line(bend,target)[1:]
+                if len(candidate)>1 and all(1<=x<drawing.w-1 and 1<=y<drawing.h-1 and ((x,y) not in blocked or (x,y)==target) for x,y in candidate[1:]):
+                    path=candidate;break
+        if path is None:
+            distance=min(abs(start[0]-q[0])+abs(start[1]-q[1]) for q in goals)
+            if distance>120:return False
+            path=_search(start,goals,blocked,drawing.w,drawing.h,min(160,distance+56))
+        if path is None:return False
+        routed.setdefault(n,set()).update(tuple(sorted((a,b))) for a,b in zip(path,path[1:]))
+        return True
+    # First link each boundary port to an existing real terminal or island.
+    for p,cat,n in sorted(boundary,key=lambda q:(q[1] not in RAIL,q[2],q[0].point)):
+        current=island(n,p.point)
+        if len(current & pins[n])==1:
+            goals=set().union(*(c for c in _components(pins[n],routed.get(n,set())) if p.point not in c))
+            join(n,p.point,goals,cat in RAIL)
+    # On short, compact circuits grow the same electrically connected rail
+    # toward other islands; no blind full-width line without a real endpoint.
+    for p,cat,n in boundary:
+        if cat not in RAIL or len(pins[n])>20:continue
+        for _ in range(8):
+            current=island(n,p.point)
+            if len(current & pins[n])<2:break
+            others=[c for c in _components(pins[n],routed.get(n,set())) if p.point not in c]
+            if not others:break
+            candidates=sorted((min(abs(u[0]-v[0])+abs(u[1]-v[1]) for u in current),v) for c in others for v in c & pins[n])
+            if not any(join(n,v,current) for _,v in candidates[:8]):break
+    return routed
+
+
+def plan(spec,optimize=True,*,presentation=None):
+    """Choose a presentation candidate only after independent geometry checks.
+    Large or long-name drawings retain scalable stage-local behavior.
+    Explicit presentation=True is useful for independent candidate evaluation.
+    """
+    if not optimize or presentation is False:
+        return _plan(spec,optimize,False)
+    if presentation is True:
+        return _plan(spec,True,True)
+    reference,svg0=_plan(spec,True,False)
+    if len(spec["devices"])>32 or len(spec["stages"])>12 or any(label_extent(n)>180 for d in spec["devices"] for n in d["pins"].values()):
+        return reference,svg0
+    a=reference["metrics"]; candidates=[]
+    def accepted(b):
+        # Exact same identities are enforced by both plans. Respect existing
+        # routing coverage while rewarding real connected boundary ports.
+        admissible=(b["wired_source_terminals"]>=a["wired_source_terminals"]-max(1,a["wired_source_terminals"]//12)
+                    and b["logical_islands"]<=a["logical_islands"]+max(1,a["logical_islands"]//20)
+                    and b["wired_boundary_ports"]>=a["wired_boundary_ports"]
+                    and b["wired_rail_ports"]>=a["wired_rail_ports"])
+        improve=(b["canvas_area_px2"]<=.92*a["canvas_area_px2"] or b["wired_rail_ports"]>a["wired_rail_ports"]
+                 or b["logical_islands"]<a["logical_islands"])
+        return admissible and improve
+    normal=None
+    try:
+        normal=_plan(spec,True,True)
+        if accepted(normal[0]["metrics"]):candidates.append(normal)
+    except ValueError:
+        pass
+    if normal is None or normal[0]["metrics"]["wired_rail_ports"]<normal[0]["metrics"]["rail_ports"]:
+        try:
+            alternative=_plan(spec,True,True,True)
+            if accepted(alternative[0]["metrics"]):candidates.append(alternative)
+        except ValueError:
+            pass
+    if normal is None or all(pair[0]["metrics"]["wired_boundary_ports"]<pair[0]["metrics"]["boundary_ports"] for pair in candidates):
+        try:
+            alternative=_plan(spec,True,True,True,True)
+            if accepted(alternative[0]["metrics"]):candidates.append(alternative)
+        except ValueError:
+            pass
+    def quality(pair):
+        b=pair[0]["metrics"]
+        return (-b["wired_rail_ports"],-b["wired_boundary_ports"],b["logical_islands"],
+                -b["wired_source_terminals"],b["canvas_area_px2"],b["wire_length_px"])
+    return min(candidates,key=quality) if candidates else (reference,svg0)
+
+
 def audit_labels(svg):
     """Conservative visible text overlap check (not font-metric/signoff)."""
     root=ET.fromstring(svg)
@@ -335,12 +479,13 @@ def audit_labels(svg):
     return len(labels)
 
 
-def plan(spec, optimize=True):
+def _plan(spec, optimize=True, presentation=False, rail_first=False, boundary_first=False):
     ds, ports, blocks, owner, graph = validate(spec)
-    slots, order, starts, dx, dy, width, height, initial_cost,final_cost = _plan_slots(ds,ports,blocks,owner,graph,optimize)
+    slots, order, starts, dx, dy, width, height, initial_cost,final_cost,template_name = _plan_slots(ds,ports,blocks,owner,graph,optimize,presentation)
     drawing = StageDrawing(width,height,())
     drawing.blocks,drawing.owner,drawing.ports=blocks,owner,ports
     drawing.compact=optimize
+    drawing.presentation=presentation
     for name in sorted(slots):
         dev,x,y=slots[name]; drawing.device(dev,x,y)
     actual = {(p.device,p.role):p.net for p in drawing.pins}
@@ -353,6 +498,21 @@ def plan(spec, optimize=True):
     boundary=[]
     for cat, ns in ports.items():
         used_port_rows=[]
+        candidate_rows={}
+        if presentation and cat in ("inputs","outputs") and ns:
+            # Assign all labels jointly, in target-height order, reserving
+            # enough remaining rows. Greedy assignment could exhaust space
+            # and silently fall back to a colliding default row.
+            peers={n:min((p for p in source_pins if p.net==n),
+                         key=lambda p:(p.point[0] if cat=="inputs" else -p.point[0],p.point[1])).point[1] for n in ns}
+            ordered=sorted(ns,key=lambda n:(peers[n],n))
+            spacing=3 if len(ds)==1 and ds[0]["kind"]=="subckt" else 8
+            prev=14-spacing
+            for j,n in enumerate(ordered):
+                lo=max(14,prev+spacing);hi=height-9-spacing*(len(ordered)-1-j)
+                if lo>hi:raise ValueError("Insufficient rows for every boundary label")
+                y=min(max(peers[n],lo),hi)
+                candidate_rows[n]=y;prev=y
         for i,n in enumerate(ns):
             if cat=="power":
                 x,y,side=10+i*dx,3,"right"
@@ -362,7 +522,9 @@ def plan(spec, optimize=True):
                 x,y,side=ceil((label_extent(n)+25)/STEP),14+i*8,"left"
             else:
                 x,y,side=width-ceil((label_extent(n)+25)/STEP),14+i*8,"right"
-            if optimize and cat in ("inputs","outputs"):
+            if presentation and n in candidate_rows:
+                y=candidate_rows[n]
+            elif optimize and cat in ("inputs","outputs"):
                 peers=[p for p in source_pins if p.net==n]
                 peer=min(peers,key=lambda p:(p.point[0] if cat=="inputs" else -p.point[0],p.point[1]))
                 admissible=[r for r in range(14,height-8) if all(abs(r-old)>=8 for old in used_port_rows)]
@@ -378,11 +540,17 @@ def plan(spec, optimize=True):
         drawing.text(starts[sid]*STEP+20,100,sid, "start","stage-name")
     rail_nets={p.net for p in drawing.pins if _classify(p.net,ports) in RAIL}
     # Route directly onto same-net islands, not an arbitrary fixed point.
-    routed=route(drawing,rail_nets,max_distance=76,max_cost=100)
+    prior=None
+    if presentation and (rail_first or boundary_first):
+        prior=_connect_explicit_ports(drawing,{},boundary if boundary_first else [b for b in boundary if b[1] in RAIL],rail_nets)
+    routed=route(drawing,rail_nets,max_distance=76,max_cost=100,prior=prior)
     if optimize:
         counts=defaultdict(int)
         for p in drawing.pins: counts[p.net]+=1
-        routed=_local_named_routes(drawing,routed,rail_nets | {n for n,c in counts.items() if c>20},owner)
+        named=rail_nets | {n for n,c in counts.items() if c>20}
+        routed=_local_named_routes(drawing,routed,named-set(prior or {}),owner)
+    if presentation:
+        routed=_connect_explicit_ports(drawing,routed,boundary,rail_nets)
     validate_wires(drawing,routed)
     groups=defaultdict(set)
     for p in drawing.pins: groups[p.net].add(p.point)
@@ -426,7 +594,7 @@ def plan(spec, optimize=True):
          '<style>.sym{stroke:#273c4e;stroke-width:1.5;fill:none}.sym-t,.net-t,.stage-name{font:13px monospace;fill:#26384b}.net-t{fill:#087c90}.stage-name{font-weight:bold;fill:#345b9a}.wire{stroke:#087c90;stroke-width:1.6;fill:none}.terminal,.dot{fill:#087c90}</style>'
          '<rect width="100%" height="100%" fill="#f7fbfe"/>'+"".join(wires+drawing.symbols+dots+drawing.labels+ends)+"</svg>")
     visible_labels=audit_labels(svg)
-    result={"kind":"stage_schematic", "stage_order":order,"feedback_groups":graph["feedback_groups"],
+    result={"kind":"stage_schematic","presentation_candidate":presentation,"presentation_template":template_name,"rail_first":rail_first,"boundary_first":boundary_first, "stage_order":order,"feedback_groups":graph["feedback_groups"],
             "coordinates":{n:[x*STEP,y*STEP] for n,(_,x,y) in slots.items()},
             "source_terminals":[{"device":p.device,"role":p.role,"net":p.net,"point":list(p.point)} for p in source_pins],
             "boundary_ports":[{"role":cat,"net":n,"point":list(p.point)} for p,cat,n in boundary],
@@ -434,6 +602,10 @@ def plan(spec, optimize=True):
             "routing_memory":{"stage_order":order,"net_lanes":graph["net_lanes"],"occupied_grid":[list(p) for p in sorted({tuple(e[k]) for e in edges for k in ("a","b")})]},
             "metrics":{"devices":len(ds),"source_terminals":len(source_pins),"boundary_ports":len(boundary),
                        "wire_segments":len(edges),"wire_length_px":STEP*len(edges),
+                       "canvas_area_px2":width*height*STEP*STEP,
+                       "wired_boundary_ports":sum((p.net,p.point) in wired for p,_,_ in boundary),
+                       "wired_rail_ports":sum((p.net,p.point) in wired for p,cat,_ in boundary if cat in RAIL),
+                       "rail_ports":sum(cat in RAIL for _,cat,_ in boundary),
                        "wired_source_terminals":sum(any(p.point in e for e in routed.get(p.net,())) for p in source_pins),
                        "logical_islands":len(islands),"visible_labels":visible_labels,"initial_alignment_cost":initial_cost,"final_alignment_cost":final_cost},
             "verification":{"source_terminal_map":"EXACT","grid_wires":"VALIDATED","cross_net_wire_intersections":0,"conservative_text_overlap":0,
